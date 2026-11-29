@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261128-1333">
+<meta name="build" content="20261129-2123">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -170,6 +170,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 .svrow .t,.exrow .t{flex:1;min-width:0}
 .svrow small,.exrow small{display:block;color:var(--muted);font-size:12px}
 .help p{margin:0 0 10px;font-size:14px}
+.caltbl{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.caltbl th,.caltbl td{padding:6px 5px;font-size:13px}.caltbl th:first-child{position:sticky}
+.caltbl tr.off td{opacity:.4;text-decoration:line-through}.caltbl td.bad{color:var(--bad);font-weight:700}
+.calres p{margin:6px 0}.calres .y,.y{color:var(--ok)}.calres .n{color:var(--bad)}
 </style>
 </head>
 <body data-font="m">
@@ -329,7 +333,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     const now = Date.now();
     return {
       v: 1, id: uid(), name: name || 'Prieskum', created: now, modified: now, date: isoDate(now),
-      decl: 0, team: '', comment: '', fix: null,
+      decl: 0, team: '', comment: '', fix: null, attach: '',
       start: '1', cur: '1', next: '2', ext: 1,
       shots: [], sketch: { plan: [], elev: [] }, log: [],
       scraps: { plan: [{ id: 'p1', name: '1', st: null }], elev: [{ id: 'e1', name: '1', st: null }] }, act: { plan: 'p1', elev: 'e1' }
@@ -695,6 +699,26 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
   const projXY = (P, proj) => (proj === 'plan' ? [P.x, P.y] : [P.ex, P.z]);
 
+  // Živý prieskum pre loch.js (rovnaký pôvod pavel-herich.github.io, localStorage 'webtopo.live'):
+  // stanice spojené s počiatočnou, súradnice v m od nej (V, S, hore) s magnetickými azimutmi –
+  // deklináciu a zbiehavosť meridiánov doplní Loch podľa miesta v modeli; decl = zadaná, inak null.
+  const LIVE_KEY = 'webtopo.live';
+  function toLive(s) {
+    const g = compute(Object.assign({}, s, { decl: 0 })), P0 = g.pos.get(s.start);
+    const r3 = v => Math.round(v * 1000) / 1000 + 0; // + 0: bez -0
+    const stations = [], idx = new Map();
+    if (P0) for (const [name, P] of g.pos) if (P.comp === P0.comp) { idx.set(name, stations.length); stations.push([name, r3(P.x - P0.x), r3(P.y - P0.y), r3(P.z - P0.z)]); }
+    const legs = [], splays = [];
+    for (const sh of s.shots) {
+      if (!idx.has(sh.from)) continue;
+      if (sh.to) { if (idx.has(sh.to)) legs.push([idx.get(sh.from), idx.get(sh.to)]); continue; }
+      const h = sh.d * Math.cos(sh.i * D2R), az = sh.a * D2R;
+      splays.push([idx.get(sh.from), r3(h * Math.sin(az)), r3(h * Math.cos(az)), r3(sh.d * Math.sin(sh.i * D2R))]);
+    }
+    return { app: 'WebTopo', v: 1, id: s.id, name: s.name, date: s.date, decl: +s.decl ? +s.decl : null, start: s.start, attach: s.attach || '',
+      cur: s.cur, modified: s.modified, stations, legs, splays };
+  }
+
   // Ťahy náčrtu sú ukotvené k najbližšej stanici – pri oprave dát sa posúvajú so stanicou.
   function makeStroke(abs, col, geo, proj, width, sc) {
     let bx = 0, by = 0; const n = abs.length / 2;
@@ -982,6 +1006,266 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     return out;
   }
 
+  // ============================== Kalibrácia DistoX ==============================
+  // Algoritmus Beata Heeba, autora DistoX a PocketTopo: B. Heeb, „A general calibration algorithm for
+  // 3-axis compass/clinometer devices“, CREG Journal 73 (2008). Prepis do JavaScriptu podľa
+  // CalibAlgorithm.java zo SexyTopo (preklad Heebovho C# kódu z PocketTopo, GPL-3.0). Kódovanie
+  // koeficientov porovnané s CalibTransform.java z TopoDroidu (GPL-3.0). Výsledky overené proti
+  // pôvodnému Java kódu na tých istých surových dátach (test/core.test.js).
+  const CAL = { FV: 24000, FM: 16384, FN: 2796, EPS: 1e-6, MAX_IT: 200, SET_TOL: 50, SAME_DIR: 30, N_COEFF: 52, ADDR: 0x8010 };
+  const V3 = (x, y, z) => ({ x, y, z });
+  const v0 = () => V3(0, 0, 0);
+  const vAdd = (a, b) => V3(a.x + b.x, a.y + b.y, a.z + b.z);
+  const vSub = (a, b) => V3(a.x - b.x, a.y - b.y, a.z - b.z);
+  const vMul = (a, s) => V3(a.x * s, a.y * s, a.z * s);
+  const vDot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const vCross = (a, b) => V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+  const vAbs = a => Math.sqrt(vDot(a, a));
+  const vNorm = a => vMul(a, 1 / vAbs(a));
+  const vMaxDiff = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+  const vTurnX = (v, a) => { const s = Math.sin(a), c = Math.cos(a); return V3(v.x, c * v.y - s * v.z, c * v.z + s * v.y); };
+  // matica = tri riadky
+  const M3 = (x, y, z) => ({ x, y, z });
+  const m0 = () => M3(v0(), v0(), v0());
+  const m1 = () => M3(V3(1, 0, 0), V3(0, 1, 0), V3(0, 0, 1));
+  const outer = (a, b) => M3(vMul(b, a.x), vMul(b, a.y), vMul(b, a.z));
+  const mAdd = (a, b) => M3(vAdd(a.x, b.x), vAdd(a.y, b.y), vAdd(a.z, b.z));
+  const mSub = (a, b) => M3(vSub(a.x, b.x), vSub(a.y, b.y), vSub(a.z, b.z));
+  const mMul = (a, s) => M3(vMul(a.x, s), vMul(a.y, s), vMul(a.z, s));
+  const mVec = (a, v) => V3(vDot(a.x, v), vDot(a.y, v), vDot(a.z, v));
+  const mT = m => M3(V3(m.x.x, m.y.x, m.z.x), V3(m.x.y, m.y.y, m.z.y), V3(m.x.z, m.y.z, m.z.z));
+  const mMat = (a, b) => { const t = mT(b); return M3(mVec(t, a.x), mVec(t, a.y), mVec(t, a.z)); };
+  const mInv = m => { const t = mT(m), ad = M3(vCross(t.y, t.z), vCross(t.z, t.x), vCross(t.x, t.y)); return mMul(ad, 1 / vDot(t.x, ad.x)); };
+  const mMaxDiff = (a, b) => Math.max(vMaxDiff(a.x, b.x), vMaxDiff(a.y, b.y), vMaxDiff(a.z, b.z));
+
+  function calOptVectors(gr, mr, alpha) {
+    const no = vNorm(vCross(gr, mr)), s = Math.sin(alpha), c = Math.cos(alpha);
+    const gx = vNorm(vAdd(vAdd(vMul(mr, c), vMul(vCross(mr, no), s)), gr));
+    return [gx, vAdd(vMul(gx, c), vMul(vCross(no, gx), s))];
+  }
+  function calTurnVectors(gxp, mxp, gr, mr) {
+    const s = gr.z * gxp.y - gr.y * gxp.z + mr.z * mxp.y - mr.y * mxp.z;
+    const c = gr.y * gxp.y + gr.z * gxp.z + mr.y * mxp.y + mr.z * mxp.z;
+    const a = Math.atan2(s, c);
+    return [vTurnX(gxp, a), vTurnX(mxp, a)];
+  }
+  function calOverflow(m, v) {
+    const max = Math.max(mMaxDiff(m, m0()) * CAL.FM, vMaxDiff(v, v0()) * CAL.FV);
+    return max > 32767 ? [mMul(m, 32767 / max), vMul(v, 32767 / max)] : [m, v];
+  }
+  const calSat = x => Math.max(-127 / CAL.FN, Math.min(127 / CAL.FN, x));
+
+  // g, m: surové hodnoty / FV v poradí pre algoritmus (prvých 16 = štyri skupiny po štyri v rovnakom smere).
+  // Vracia koeficienty, počet iterácií a priemernú chybu delta v % (PocketTopo: má byť pod 0,5).
+  function calOptimize(g, m, nonLinear) {
+    const num = g.length;
+    if (num < 16) throw new Error('Kalibrácia potrebuje aspoň 16 meraní');
+    const gr = [], mr = [], gx = [], mx = [], gl = [], gs = [];
+    const invNum = 1 / num;
+    let sumG = v0(), sumM = v0(), sumG2 = m0(), sumM2 = m0(), sa = 0, ca = 0;
+    for (let i = 0; i < num; i++) {
+      sa += vAbs(vCross(g[i], m[i])); ca += vDot(g[i], m[i]);
+      sumG = vAdd(sumG, g[i]); sumM = vAdd(sumM, m[i]);
+      sumG2 = mAdd(sumG2, outer(g[i], g[i])); sumM2 = mAdd(sumM2, outer(m[i], m[i]));
+      gl[i] = g[i];
+      gs[i] = M3(V3(g[i].x * g[i].x - 0.5, 0, 0), V3(0, g[i].y * g[i].y - 0.5, 0), V3(0, 0, g[i].z * g[i].z - 0.5));
+    }
+    let alpha = Math.atan2(sa, ca);
+    let avG = vMul(sumG, invNum);
+    const avM = vMul(sumM, invNum);
+    let invG = mInv(mSub(sumG2, outer(sumG, avG)));
+    const invM = mInv(mSub(sumM2, outer(sumM, avM)));
+    let nl = v0(), aG = m1(), aM = m1(), bG = vSub(v0(), avG), bM = vSub(v0(), avM), aG0, aM0, it = 0;
+    do {
+      for (let i = 0; i < num; i++) { gr[i] = vAdd(mVec(aG, gl[i]), bG); mr[i] = vAdd(mVec(aM, m[i]), bM); }
+      sa = ca = 0;
+      for (let i = 0; i < num; i++) {
+        if (i < 16) { // štyri skupiny po štyri merania v rovnakom smere
+          const first = i;
+          let grp = v0(), mrp = v0();
+          for (; i < first + 4; i++) { const t = calTurnVectors(gr[i], mr[i], gr[first], mr[first]); grp = vAdd(grp, t[0]); mrp = vAdd(mrp, t[1]); }
+          const [gxp, mxp] = calOptVectors(grp, mrp, alpha);
+          sa += vAbs(vCross(mrp, gxp)); ca += vDot(mrp, gxp);
+          for (i = first; i < first + 4; i++) { const t = calTurnVectors(gxp, mxp, gr[i], mr[i]); gx[i] = t[0]; mx[i] = t[1]; }
+          i--;
+        } else {
+          const t = calOptVectors(gr[i], mr[i], alpha); gx[i] = t[0]; mx[i] = t[1];
+          sa += vAbs(vCross(mr[i], gx[i])); ca += vDot(mr[i], gx[i]);
+        }
+      }
+      alpha = Math.atan2(sa, ca);
+      let avGx = v0(), avMx = v0(), sumGxG = m0(), sumMxM = m0();
+      for (let i = 0; i < num; i++) {
+        avGx = vAdd(avGx, gx[i]); avMx = vAdd(avMx, mx[i]);
+        sumGxG = mAdd(sumGxG, outer(gx[i], gl[i])); sumMxM = mAdd(sumMxM, outer(mx[i], m[i]));
+      }
+      aG0 = aG; aM0 = aM;
+      avGx = vMul(avGx, invNum); avMx = vMul(avMx, invNum);
+      aG = mMat(mSub(sumGxG, outer(avGx, sumG)), invG);
+      aM = mMat(mSub(sumMxM, outer(avMx, sumM)), invM);
+      aG.y.z = aG.z.y = (aG.y.z + aG.z.y) * 0.5; // symetrické aG(y,z)
+      bG = vSub(avGx, mVec(aG, avG));
+      bM = vSub(avMx, mVec(aM, avM));
+      if (nonLinear) {
+        let psum = m0(), qsum = v0();
+        for (let i = 0; i < num; i++) {
+          const p = mMat(aG, gs[i]), q = vSub(vSub(gx[i], mVec(aG, g[i])), bG), pt = mT(p);
+          psum = mAdd(psum, mMat(pt, p)); qsum = vAdd(qsum, mVec(pt, q));
+        }
+        nl = mVec(mInv(psum), qsum);
+        nl = V3(calSat(nl.x), calSat(nl.y), calSat(nl.z));
+        sumG = v0(); sumG2 = m0();
+        for (let i = 0; i < num; i++) {
+          gl[i] = vAdd(g[i], mVec(gs[i], nl));
+          sumG = vAdd(sumG, gl[i]); sumG2 = mAdd(sumG2, outer(gl[i], gl[i]));
+        }
+        avG = vMul(sumG, invNum);
+        invG = mInv(mSub(sumG2, outer(sumG, avG)));
+      }
+      it++;
+    } while (it < CAL.MAX_IT && Math.max(mMaxDiff(aG, aG0), mMaxDiff(aM, aM0)) > CAL.EPS);
+    [aG, bG] = calOverflow(aG, bG);
+    [aM, bM] = calOverflow(aM, bM);
+    let delta = 0;
+    for (let i = 0; i < num; i++) { const dg = vSub(gx[i], gr[i]), dm = vSub(mx[i], mr[i]); delta += vDot(dg, dg) + vDot(dm, dm); }
+    return { aG, bG, aM, bM, nl, nonLinear: !!nonLinear, it, delta: Math.sqrt(delta / num) * 100 };
+  }
+
+  // koeficienty ↔ 52 bajtov pamäte DistoX od adresy 0x8010
+  function calCoeff(c) {
+    const out = new Uint8Array(CAL.N_COEFF), FV = CAL.FV, FM = CAL.FM;
+    const vals = [c.bG.x * FV, c.aG.x.x * FM, c.aG.x.y * FM, c.aG.x.z * FM, c.bG.y * FV, c.aG.y.x * FM, c.aG.y.y * FM, c.aG.y.z * FM,
+      c.bG.z * FV, c.aG.z.x * FM, c.aG.z.y * FM, c.aG.z.z * FM, c.bM.x * FV, c.aM.x.x * FM, c.aM.x.y * FM, c.aM.x.z * FM,
+      c.bM.y * FV, c.aM.y.x * FM, c.aM.y.y * FM, c.aM.y.z * FM, c.bM.z * FV, c.aM.z.x * FM, c.aM.z.y * FM, c.aM.z.z * FM];
+    vals.forEach((v, k) => { const r = Math.round(v); out[2 * k] = r & 0xff; out[2 * k + 1] = (r >> 8) & 0xff; });
+    if (c.nonLinear) [c.nl.x, c.nl.y, c.nl.z].forEach((x, k) => { out[48 + k] = (Math.round(x * CAL.FN) - 1) & 0xff; });
+    else out[48] = out[49] = out[50] = 0xff; // 0xFF = bez nelineárnej korekcie
+    out[51] = 0xff;
+    return out;
+  }
+  function calFromCoeff(b) {
+    const i16 = k => { const v = b[2 * k] | (b[2 * k + 1] << 8); return v >= 32768 ? v - 65536 : v; };
+    const FV = CAL.FV, FM = CAL.FM, ba = o => [V3(i16(o) / FV, i16(o + 4) / FV, i16(o + 8) / FV),
+      M3(V3(i16(o + 1) / FM, i16(o + 2) / FM, i16(o + 3) / FM), V3(i16(o + 5) / FM, i16(o + 6) / FM, i16(o + 7) / FM), V3(i16(o + 9) / FM, i16(o + 10) / FM, i16(o + 11) / FM))];
+    const [bG, aG] = ba(0), [bM, aM] = ba(12);
+    const nlb = k => { const s = b[48 + k] >= 128 ? b[48 + k] - 256 : b[48 + k]; return (1 + s) / CAL.FN; };
+    const nonLinear = b.length > 50 && !(b[48] === 0xff && b[49] === 0xff && b[50] === 0xff);
+    return { aG, bG, aM, bM, nl: nonLinear ? V3(nlb(0), nlb(1), nlb(2)) : v0(), nonLinear };
+  }
+  // surové hodnoty → kalibrované vektory g a m
+  function calApply(c, r) {
+    const g = V3(r.gx / CAL.FV, r.gy / CAL.FV, r.gz / CAL.FV), m = V3(r.mx / CAL.FV, r.my / CAL.FV, r.mz / CAL.FV);
+    const gl = V3(g.x + (g.x * g.x - 0.5) * c.nl.x, g.y + (g.y * g.y - 0.5) * c.nl.y, g.z + (g.z * g.z - 0.5) * c.nl.z);
+    return [vAdd(mVec(c.aG, gl), c.bG), vAdd(mVec(c.aM, m), c.bM)];
+  }
+  // smer lasera z vektorov g a m (laser = os x senzorov)
+  function calDirection(g, m) {
+    const down = vNorm(g), east = vNorm(vCross(down, m)), north = vCross(east, down);
+    return { i: Math.asin(Math.max(-1, Math.min(1, -down.x))) * R2D, a: norm360(Math.atan2(east.x, north.x) * R2D), roll: Math.atan2(g.y, g.z) * R2D };
+  }
+  const calRawDir = r => calDirection(V3(r.gx, r.gy, r.gz), V3(r.mx, r.my, r.mz));
+  const calVec = d => V3(Math.cos(d.i * D2R) * Math.cos(d.a * D2R), Math.cos(d.i * D2R) * Math.sin(d.a * D2R), -Math.sin(d.i * D2R));
+  const calAngle = (a, b) => Math.acos(Math.max(-1, Math.min(1, vDot(a, b)))) * R2D;
+  // po sebe idúce merania v rovnakom smere (jeden smer, viac natočení) – podľa nekalibrovaných smerov
+  function calSets(rs) {
+    const sets = []; let cur = null, sum = null;
+    rs.forEach((r, i) => {
+      if (!r) { cur = null; return; }
+      const d = calVec(calRawDir(r));
+      if (cur && calAngle(d, vNorm(sum)) <= CAL.SET_TOL) { cur.push(i); sum = vAdd(sum, d); }
+      else { cur = [i]; sets.push(cur); sum = d; }
+    });
+    return sets;
+  }
+  // poradie pre algoritmus: prvé štyri sady s aspoň štyrmi meraniami (po štyri), potom ostatné
+  function calOrder(sets, n) {
+    const grp = sets.filter(s => s.length >= 4).slice(0, 4);
+    if (grp.length < 4) return Array.from({ length: n }, (_, i) => i);
+    const order = [].concat(...grp.map(s => s.slice(0, 4))), used = new Set(order);
+    for (let i = 0; i < n; i++) if (!used.has(i)) order.push(i);
+    return order;
+  }
+  const CAL_POINTING = ['horizontal', 'cornerUp', 'cornerDown', 'up', 'down'];
+  const CAL_TARGET = { horizontal: 4, cornerUp: 4, cornerDown: 4, up: 1, down: 1 };
+  const calPointing = inc => Math.abs(inc) < 20 ? 'horizontal' : Math.abs(inc) > 65 ? (inc > 0 ? 'up' : 'down') : (inc > 0 ? 'cornerUp' : 'cornerDown');
+  // pokrytie smerov: stredy stien a rohy kocky, každý pri viacerých natočeniach
+  function calCoverage(rs) {
+    const sets = calSets(rs), dirs = [], count = { horizontal: 0, cornerUp: 0, cornerDown: 0, up: 0, down: 0 };
+    for (const set of sets) {
+      const d = vNorm(set.reduce((a, i) => vAdd(a, calVec(calRawDir(rs[i]))), v0()));
+      if (dirs.every(k => calAngle(k, d) > CAL.SAME_DIR)) { dirs.push(d); count[calPointing(Math.asin(-d.z) * R2D)]++; }
+    }
+    const complete = sets.filter(s => s.length >= 4).length;
+    const ok = CAL_POINTING.every(p => count[p] >= CAL_TARGET[p]);
+    return { sets: sets.length, complete, count, target: CAL_TARGET, ok };
+  }
+  // celý výpočet z meraní {gx,gy,gz,mx,my,mz}; vypnuté merania (off) sa vynechajú
+  function calibrate(readings, nonLinear) {
+    const rs = readings.filter(r => r && !r.off);
+    const sets = calSets(rs), order = calOrder(sets, rs.length);
+    const res = calOptimize(order.map(i => V3(rs[i].gx / CAL.FV, rs[i].gy / CAL.FV, rs[i].gz / CAL.FV)),
+      order.map(i => V3(rs[i].mx / CAL.FV, rs[i].my / CAL.FV, rs[i].mz / CAL.FV)), nonLinear);
+    const dirs = rs.map(r => { const [g, m] = calApply(res, r); return calDirection(g, m); });
+    const errs = new Array(rs.length).fill(null);
+    for (const set of sets) {
+      if (set.length < 2) continue;
+      const av = vNorm(set.reduce((a, i) => vAdd(a, calVec(dirs[i])), v0()));
+      for (const i of set) errs[i] = calAngle(calVec(dirs[i]), av);
+    }
+    const grouped = sets.filter(s => s.length >= 4).length >= 4;
+    return Object.assign(res, { coeff: calCoeff(res), n: rs.length, sets, grouped, dirs, errs, maxErr: Math.max(0, ...errs.filter(e => e != null)), coverage: calCoverage(rs), readings: rs });
+  }
+  // dekódovanie kalibračného paketu DistoX (typ 2 = akcelerometer G, typ 3 = magnetometer M)
+  function decodeCalPacket(p) {
+    const s16 = k => { const v = p[k] | (p[k + 1] << 8); return v >= 32768 ? v - 65536 : v; };
+    const t = p[0] & 0x3f;
+    if (t !== 2 && t !== 3) return null;
+    return { kind: t === 2 ? 'G' : 'M', x: s16(1), y: s16(3), z: s16(5), idx: p[7] };
+  }
+  // príkazy pamäte DistoX: čítanie 4 bajtov 0x38 + adresa, zápis 0x39 + adresa + 4 bajty; odpoveď 0x38 + adresa + 4 bajty
+  const memReadCmd = addr => Uint8Array.of(0x38, addr & 0xff, (addr >> 8) & 0xff);
+  const memWriteCmd = (addr, d) => Uint8Array.of(0x39, addr & 0xff, (addr >> 8) & 0xff, d[0], d[1], d[2], d[3]);
+  const memReply = p => (p[0] & 0x3f) === 0x38 ? { addr: p[1] | (p[2] << 8), data: Uint8Array.from(p.slice(3, 7)) } : null;
+  // DistoX2 (X310): firmvér na 0xE000 = [hlavné, vedľajšie]; nelineárnu kalibráciu vie od 2.3
+  const fwNonLinear = fw => !!fw && (fw[0] > 2 || (fw[0] === 2 && fw[1] >= 3));
+
+  // Simulované kalibračné merania: smer lasera a natočenie → senzory v súradniciach prístroja,
+  // potom spätne cez „skutočnú“ chybu prístroja (truth) na surové hodnoty, ako ich posiela DistoX.
+  function calSensor(a, i, roll, dip) {
+    const A = a * D2R, I = i * D2R, R = roll * D2R, D = dip * D2R;
+    const L = V3(Math.cos(I) * Math.cos(A), Math.cos(I) * Math.sin(A), -Math.sin(I)); // laser v súradniciach S, V, dole
+    const Yh = V3(-Math.sin(A), Math.cos(A), 0), Z0 = vCross(L, Yh);
+    const Y = vAdd(vMul(Yh, Math.cos(R)), vMul(Z0, Math.sin(R))), Z = vSub(vMul(Z0, Math.cos(R)), vMul(Yh, Math.sin(R)));
+    const down = V3(0, 0, 1), mag = V3(Math.cos(D), 0, Math.sin(D));
+    return { g: V3(vDot(down, L), vDot(down, Y), vDot(down, Z)), m: V3(vDot(mag, L), vDot(mag, Y), vDot(mag, Z)) };
+  }
+  function calRaw(truth, g, m) {
+    const gr = mVec(mInv(truth.aG), vSub(g, truth.bG)), mr = mVec(mInv(truth.aM), vSub(m, truth.bM));
+    const r = v => Math.round(v * CAL.FV);
+    return { gx: r(gr.x), gy: r(gr.y), gz: r(gr.z), mx: r(mr.x), my: r(mr.y), mz: r(mr.z) };
+  }
+  // 56 meraní podľa návodu DistoX: 4 presné vodorovné smery, hore, dole a 8 rohov kocky, každý 4× pri inom natočení
+  function calPlan(rnd) {
+    rnd = rnd || Math.random;
+    const dirs = [[10, 2], [100, -3], [190, 1], [280, 4], [0, 88], [0, -88]];
+    for (let k = 0; k < 8; k++) dirs.push([45 + 90 * (k % 4) + 7, k < 4 ? 36 : -34]);
+    const out = [];
+    dirs.forEach(([a, i], k) => {
+      for (let r = 0; r < 4; r++) {
+        const j = k < 4 ? 0 : 2.5; // presné smery bez rozptylu, ostatné len približne
+        out.push({ a: norm360(a + (rnd() - 0.5) * 2 * j), i: Math.max(-89.5, Math.min(89.5, i + (rnd() - 0.5) * 2 * j)), roll: r * 90 + (rnd() - 0.5) * 20 });
+      }
+    });
+    return out;
+  }
+  function calTruth(rnd) {
+    rnd = rnd || Math.random;
+    const e = s => (rnd() - 0.5) * 2 * s;
+    const A = k => M3(V3(k * (1 + e(0.04)), e(0.03), e(0.03)), V3(e(0.03), k * (1 + e(0.04)), e(0.03)), V3(e(0.03), e(0.03), k * (1 + e(0.04))));
+    const aG = A(1.85); aG.y.z = aG.z.y; // ako v algoritme: aG(y,z) symetrické
+    return { aG, bG: V3(e(0.03), e(0.03), e(0.03)), aM: A(1.6), bM: V3(e(0.08), e(0.08), e(0.08)) };
+  }
+
   // ============================== Simulátor ==============================
   // Vytvára realistické merania: na každej stanici niekoľko zámerov a potom 3 takmer zhodné merania ťahu.
   class Simulator {
@@ -997,6 +1281,24 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       for (let k = 0; k < 3; k++) this.queue.push({ d: leg.d + (r() - 0.5) * 0.02, a: norm360(leg.a + (r() - 0.5) * 0.6), i: leg.i + (r() - 0.5) * 0.6 });
     }
     next() { if (!this.queue.length) this.plan(); const m = this.queue.shift(); return { d: +m.d.toFixed(3), a: +m.a.toFixed(2), i: +m.i.toFixed(2) }; }
+    // kalibrácia: prístroj so skrytou chybou senzorov, 56 meraní podľa návodu, šum ~0,03°
+    calInit() {
+      const r = () => this.rnd();
+      this.truth = calTruth(r); this.cplan = calPlan(r); this.ci = 0;
+      const rough = { aG: mMul(this.truth.aG, 0.97), bG: v0(), aM: mMul(this.truth.aM, 1.03), bM: v0(), nl: v0(), nonLinear: false };
+      this.mem = new Map(); const c = calCoeff(rough);
+      for (let k = 0; k < CAL.N_COEFF; k += 4) this.mem.set(CAL.ADDR + k, c.slice(k, k + 4));
+      this.mem.set(0xe000, Uint8Array.of(2, 5, 0, 0));
+    }
+    calReading() {
+      if (!this.truth) this.calInit();
+      const r = () => this.rnd(), p = this.cplan[this.ci++ % this.cplan.length];
+      const n = () => (r() - 0.5) * 0.001;
+      const s = calSensor(p.a, p.i, p.roll, 64);
+      return calRaw(this.truth, V3(s.g.x + n(), s.g.y + n(), s.g.z + n()), V3(s.m.x + n(), s.m.y + n(), s.m.z + n()));
+    }
+    memRead(addr) { if (!this.mem) this.calInit(); return this.mem.get(addr) || Uint8Array.of(0, 0, 0, 0); }
+    memWrite(addr, d) { if (!this.mem) this.calInit(); this.mem.set(addr, Uint8Array.from(d)); return Uint8Array.from(d); }
   }
 
   return {
@@ -1006,8 +1308,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
-    compute, projXY, makeStroke, strokeAbs,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator
+    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator,
+    CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
+    decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };
 });
 
@@ -1017,7 +1321,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.8';
+  const APP_VERSION = '1.9';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1116,7 +1420,15 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     sv.modified = Date.now();
     geo = WT.compute(sv);
     save(saveNow);
+    publishLive();
     renderAll();
+  }
+  // Loch (loch.js na tom istom pôvode) číta aktuálny prieskum z localStorage a zobrazí ho v 3D modeli
+  function publishLive() { try { localStorage.setItem(WT.LIVE_KEY, JSON.stringify(WT.toLive(sv))); } catch (e) { /* plné úložisko */ } }
+  function openLoch() {
+    publishLive();
+    const w = window.open(new URL('../loch.js/?webtopo=1', location.href).href, 'loch');
+    if (!w) toast('Prehliadač nepovolil otvoriť Loch', 'bad');
   }
 
   // ---------------- spätná väzba ----------------
@@ -1282,6 +1594,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
             this.log('← ' + WT.hex(r.p) + ' ' + r.msg.type + (r.dup ? ' (opakovanie)' : ''));
             if (r.ack != null) await writer.write(Uint8Array.of(r.ack));
             if (r.msg.type === 'shot' && !r.dup) this.emit(r.msg);
+            else if (r.msg.type === 'calib' && !r.dup) calPacket(this, r.p);
+            else if (r.msg.type === 'reply') this.onReply(WT.memReply(r.p)); // aj „opakovanie“ – rovnaká odpoveď na rovnakú adresu
           }
         }
       } catch (e) { this.log('Spojenie prerušené: ' + (e.message || e)); }
@@ -1302,7 +1616,29 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     async command(c) {
       const b = WT.DISTOX_CMD[c];
       if (b == null || !this.writer) return false;
-      await this.writer.write(Uint8Array.of(b)); this.log('→ ' + b.toString(16)); return true;
+      await this.writer.write(Uint8Array.of(b)); this.log('→ ' + b.toString(16));
+      if (c === 'calibOn' || c === 'calibOff') this.cal = c === 'calibOn';
+      return true;
+    }
+    // pamäť DistoX: požiadavky po jednej, odpoveď 0x38 s rovnakou adresou, 3 pokusy
+    onReply(rep) { const p = this.pend; if (p && rep && rep.addr === p.addr) { this.pend = null; clearTimeout(p.t); p.res(rep.data); } }
+    memReq(cmd, addr) {
+      const once = () => new Promise((res, rej) => {
+        if (!this.writer) { rej(new Error('Prístroj nie je pripojený')); return; }
+        const p = { addr, res, t: setTimeout(() => { if (this.pend === p) this.pend = null; rej(new Error('DistoX neodpovedá (0x' + addr.toString(16) + ')')); }, 2000) };
+        this.pend = p;
+        this.writer.write(cmd).catch(e => { clearTimeout(p.t); if (this.pend === p) this.pend = null; rej(e); });
+      });
+      const go = async () => { let err; for (let k = 0; k < 3; k++) { try { return await once(); } catch (e) { err = e; } } throw err; };
+      const q = (this.mq || Promise.resolve()).then(go, go);
+      this.mq = q.catch(() => {});
+      return q;
+    }
+    memRead(addr) { return this.memReq(WT.memReadCmd(addr), addr); }
+    async memWrite(addr, d) {
+      const r = await this.memReq(WT.memWriteCmd(addr, d), addr);
+      if (!Array.from(d).every((v, k) => v === r[k])) throw new Error('DistoX zápis nepotvrdil (0x' + addr.toString(16) + ')');
+      return r;
     }
     async disconnect() {
       this.stopped = true; clearTimeout(this.rt);
@@ -1472,7 +1808,13 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 
   class SimDev extends BaseDev {
     async connect() { this.sim = new WT.Simulator((Date.now() & 0xffff) + 1); this.name = 'Simulátor'; this.setState('on', 'Simulátor'); }
-    async command(c) { if (c === 'shot') setTimeout(() => this.emit(this.sim.next()), 200); return true; }
+    async command(c) {
+      if (c === 'calibOn' || c === 'calibOff') { this.cal = c === 'calibOn'; return true; }
+      if (c === 'shot') setTimeout(() => { if (this.cal) calReading(this, this.sim.calReading()); else this.emit(this.sim.next()); }, 200);
+      return true;
+    }
+    memRead(addr) { return new Promise(r => setTimeout(() => r(Uint8Array.from(this.sim.memRead(addr))), 15)); }
+    memWrite(addr, d) { return new Promise(r => setTimeout(() => r(this.sim.memWrite(addr, d)), 15)); }
     auto(on) { clearInterval(this.ti); if (on) this.ti = setInterval(() => this.command('shot'), 1500); }
     async disconnect() { this.auto(false); this.stopped = true; this.setState('off', 'Odpojené'); }
   }
@@ -1489,6 +1831,159 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (devLogLines.length > 200) devLogLines.splice(0, devLogLines.length - 200);
     const el = document.getElementById('devLog');
     if (el) { el.textContent = devLogLines.slice(-60).join('\n'); el.scrollTop = el.scrollHeight; }
+  }
+
+  // ============================== kalibrácia DistoX ==============================
+  // Merania (surové G a M) sa ukladajú hneď po príchode; výpočet: WT.calibrate (algoritmus B. Heeba).
+  let CALS = [];
+  try { CALS = JSON.parse(localStorage.getItem('wt.calib') || '[]'); } catch (e) { CALS = []; }
+  const saveCals = () => { try { localStorage.setItem('wt.calib', JSON.stringify(CALS.slice(0, 20))); } catch (e) { toast('Kalibráciu sa nepodarilo uložiť', 'bad'); } };
+  const newCal = () => { CALS.unshift({ id: WT.uid(), date: new Date().toISOString(), readings: [] }); saveCals(); return CALS[0]; };
+  const curCal = () => (CALS[0] && !CALS[0].done) ? CALS[0] : newCal();   // kam pribúdajú merania
+  const viewCal = () => CALS[0] || newCal();                                // čo ukazuje okno (aj zapísaná)
+  let calUI = null;
+  const CAL_ROLL = ['displej hore', 'displej vpravo', 'displej dole', 'displej vľavo'];
+  function calStep(n) {
+    const k = Math.floor(n / 4), r = CAL_ROLL[n % 4];
+    if (n >= 56) return 'Hotových 56 meraní – môžeš vypočítať (ďalšie merania sa tiež použijú).';
+    const what = k < 4 ? 'presný smer ' + (k + 1) + '/4: vodorovne na pevný bod, pri všetkých 4 natočeniach ten istý'
+      : k === 4 ? 'zvislo hore' : k === 5 ? 'zvislo dole'
+      : k < 10 ? 'roh kocky hore (asi 35° nad vodorovnou), ' + (k - 5) + '/4 – vždy o 90° ďalej'
+      : 'roh kocky dole (asi 35° pod vodorovnou), ' + (k - 9) + '/4 – vždy o 90° ďalej';
+    return 'Smer ' + (k + 1) + '/14 – ' + what + ' · ' + r;
+  }
+  function calPacket(d, p) {
+    const v = WT.decodeCalPacket(p); if (!v) return;
+    d.cal = true;
+    if (v.kind === 'G') { d.calG = v; return; }
+    if (!d.calG) return;
+    const g = d.calG; d.calG = null;
+    calReading(d, { gx: g.x, gy: g.y, gz: g.z, mx: v.x, my: v.y, mz: v.z });
+  }
+  function calReading(d, r) {
+    const c = curCal();
+    c.readings.push(Object.assign(r, { t: Date.now() })); c.res = null; c.dev = d.name; saveCals();
+    beep([660]); vib(30);
+    if (calUI) calUI.render(); else toast('Kalibračné meranie ' + c.readings.length + ' / 56');
+  }
+  const calCan = () => !!(dev && dev.state === 'on' && dev.memRead);
+  async function calReadCoeff() {
+    const out = [];
+    for (let k = 0; k < WT.CAL.N_COEFF; k += 4) out.push(...await dev.memRead(WT.CAL.ADDR + k));
+    return out;
+  }
+  async function calWriteCoeff(bytes) {
+    for (let k = 0; k < WT.CAL.N_COEFF; k += 4) await dev.memWrite(WT.CAL.ADDR + k, bytes.slice(k, k + 4));
+    const back = await calReadCoeff();
+    if (!back.every((v, k) => v === bytes[k])) throw new Error('Kontrolné čítanie koeficientov nesedí – zapíš znova');
+  }
+  const calCSV = c => 'gx,gy,gz,mx,my,mz,vypnute\n' + c.readings.map(r => [r.gx, r.gy, r.gz, r.mx, r.my, r.mz, r.off ? 1 : 0].join(',')).join('\n') + '\n';
+  const calName = c => 'kalibracia_' + c.date.slice(0, 16).replace('T', '_').replace(':', '') + '.csv';
+  function calDialog() {
+    const c = viewCal();
+    const body = '<p id="cState" class="state"></p>' +
+      '<div class="row gap"><button class="btn sm" id="cOn">Zapnúť CAL</button><button class="btn sm" id="cOff">Vypnúť CAL</button><button class="btn sm" id="cShot">Meraj</button><button class="btn sm bad" id="cNew">Nová kalibrácia</button></div>' +
+      '<details><summary>Ako kalibrovať</summary><div class="help"><p>Mimo budov, áut a kovov (v lese alebo v jaskyni). Po každej výmene batérie znova.</p>' +
+      '<p>56 meraní: 14 smerov, každý 4× – displej hore, vpravo, dole, vľavo. Prvé 4 smery sú presné: vodorovne na ten istý bod pri všetkých štyroch natočeniach. Potom zvislo hore, zvislo dole a 8 rohov kocky (4 šikmo hore, 4 šikmo dole, vždy o 90° ďalej). Pri každom meraní chvíľu podrž prístroj v pokoji.</p>' +
+      '<p>Kvalita (priemerná chyba) má byť pod 0,5. Po zápise skontroluj: ten istý bod zmeraj 4× (displej hore, vpravo, dole, vľavo) – azimut a sklon sa majú zhodovať na pár desatín stupňa.</p></div></details>' +
+      '<p id="cStep" class="note"></p>' +
+      '<div id="cTbl" class="caltbl"></div>' +
+      '<label class="check"><input type="checkbox" id="cNL"> Nelineárna kalibrácia (DistoX2 s firmvérom 2.3 a novším)</label>' +
+      '<div id="cRes"></div>' +
+      '<details id="cHist"><summary>Predchádzajúce kalibrácie</summary><div id="cHistL"></div></details>';
+    const m = modal('Kalibrácia DistoX', body, [
+      { label: 'Export CSV', onClick: () => { download(calName(viewCal()), calCSV(viewCal()), 'text/csv'); return false; } },
+      { label: 'Vypočítať', onClick: () => { compute(); return false; } },
+      { label: 'Zapísať do DistoX', cls: 'pri', onClick: () => writeIt() }
+    ], { wide: true, onClose: () => { calUI = null; } });
+    const el = m.el, q = s => el.querySelector(s);
+    if (S.calNL != null) q('#cNL').checked = !!S.calNL;
+    q('#cNL').onchange = () => { S.calNL = q('#cNL').checked; saveSettings(); const cc = viewCal(); cc.res = null; saveCals(); render(); };
+    function compute() {
+      const cc = viewCal();
+      if (cc.readings.filter(r => !r.off).length < 16) { toast('Treba aspoň 16 meraní (najlepšie 56)', 'bad'); return; }
+      const r = WT.calibrate(cc.readings, q('#cNL').checked);
+      const idx = cc.readings.map((x, k) => x.off ? -1 : k).filter(k => k >= 0), errs = new Array(cc.readings.length).fill(null), sets = new Array(cc.readings.length).fill(null);
+      r.errs.forEach((e, k) => { errs[idx[k]] = e; });
+      r.sets.forEach((s, j) => s.forEach(k => { sets[idx[k]] = j + 1; }));
+      cc.res = { delta: r.delta, it: r.it, maxErr: r.maxErr, nl: r.nonLinear, grouped: r.grouped, coverage: r.coverage, coeff: Array.from(r.coeff), errs, sets, n: r.n };
+      saveCals(); render();
+    }
+    async function writeIt() {
+      const cc = viewCal(), r = cc.res;
+      if (!r) { toast('Najprv Vypočítať'); return false; }
+      if (!calCan()) { toast('Pripoj DistoX (klasický Bluetooth) alebo simulátor', 'bad'); return false; }
+      const warn = [];
+      if (r.delta >= 0.5) warn.push('kvalita ' + WT.fmt(r.delta, 2) + ' je nad 0,5');
+      if (!r.coverage.ok) warn.push('chýbajú niektoré smery');
+      if (!r.grouped) warn.push('prvé 4 smery nemajú po 4 meraniach');
+      if (!await confirmBox((warn.length ? 'Pozor: ' + warn.join(', ') + '. ' : '') + 'Zapísať nové koeficienty do DistoX? Pôvodné sa najprv uložia, dajú sa vrátiť.', 'Zapísať')) return false;
+      try {
+        state('Zapisujem…');
+        if (dev.cal) await dev.command('calibOff');
+        if (!cc.backup) { cc.backup = await calReadCoeff(); saveCals(); }
+        await calWriteCoeff(r.coeff);
+        cc.written = new Date().toISOString(); cc.done = true; saveCals();
+        toast('Koeficienty zapísané a overené', 'ok');
+      } catch (e) { toast('Zápis zlyhal: ' + (e.message || e), 'bad'); }
+      render(); return false;
+    }
+    function state(txt) {
+      const s = q('#cState');
+      if (txt) { s.textContent = txt; return; }
+      if (!dev || dev.state !== 'on') s.textContent = 'Prístroj nie je pripojený – merania prídu po pripojení.';
+      else if (!dev.memRead) s.textContent = dev.name + ': kalibrácia funguje cez DistoX2 / DistoX (klasický Bluetooth) alebo simulátor, DistoX BLE zatiaľ nie.';
+      else s.textContent = dev.name + (dev.fw ? ' · firmvér ' + dev.fw[0] + '.' + dev.fw[1] : '') + ' · kalibračný režim ' + (dev.cal ? 'ZAP (na displeji CAL)' : 'VYP');
+    }
+    function render() {
+      const cc = viewCal(), r = cc.res, n = cc.readings.length;
+      state();
+      q('#cStep').textContent = 'Meraní: ' + n + ' · ďalej: ' + calStep(n);
+      const rows = cc.readings.map((x, k) => {
+        const d = WT.calRawDir(x), e = r && r.errs[k], bad = e != null && e > 1.5;
+        return '<tr data-k="' + k + '" class="' + (x.off ? 'off' : '') + '"><td>' + (k + 1) + '</td><td>' + WT.fmt(d.a, 1) + '</td><td>' + WT.fmt(d.i, 1) + '</td><td>' + WT.fmt(d.roll, 0) + '</td>' +
+          '<td>' + (r && r.sets[k] ? r.sets[k] : '') + '</td><td class="' + (bad ? 'bad' : '') + '">' + (e != null ? WT.fmt(e, 2) : '') + '</td><td>' + (x.off ? '✕' : '✓') + '</td></tr>';
+      }).join('');
+      q('#cTbl').innerHTML = n ? '<table><thead><tr><th>#</th><th>Azimut</th><th>Sklon</th><th>Natoč.</th><th>Sada</th><th>Odch. °</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<p class="muted">Zapni kalibračný režim a meraj. Smery v tabuľke sú nekalibrované.</p>';
+      q('#cTbl').querySelectorAll('tr[data-k]').forEach(tr => tr.onclick = () => { const x = cc.readings[+tr.dataset.k]; x.off = !x.off; cc.res = null; saveCals(); render(); });
+      if (r) {
+        const cv = r.coverage.count, tg = r.coverage.target, cvt = (k, l) => '<span class="' + (cv[k] >= tg[k] ? 'y' : 'n') + '">' + l + ' ' + cv[k] + '/' + tg[k] + '</span>';
+        q('#cRes').innerHTML = '<div class="calres"><p><b class="' + (r.delta < 0.5 ? 'y' : 'n') + '">Kvalita ' + WT.fmt(r.delta, 3) + '</b> <small>(má byť pod 0,5)</small> · ' + r.n + ' meraní · ' + r.it + ' iterácií · ' + (r.nl ? 'nelineárna' : 'lineárna') + '</p>' +
+          '<p>Najväčšia odchýlka v sade ' + WT.fmt(r.maxErr, 2) + '°</p><p class="caps">' + cvt('horizontal', 'vodorovne') + cvt('cornerUp', 'šikmo hore') + cvt('cornerDown', 'šikmo dole') + cvt('up', 'hore') + cvt('down', 'dole') + '</p>' +
+          (r.grouped ? '' : '<p class="note">Prvé 4 smery nemajú po 4 meraniach – výsledok nemusí byť dobrý.</p>') +
+          (cc.written ? '<p class="y">Zapísané do DistoX ' + esc(cc.written.slice(0, 16).replace('T', ' ')) + '</p>' : '') +
+          (cc.backup ? '<button class="btn sm" id="cUndo">Vrátiť pôvodné koeficienty</button>' : '') + '</div>';
+        const u = q('#cUndo'); if (u) u.onclick = () => undoTo(cc);
+      } else q('#cRes').innerHTML = '';
+      const hist = CALS.filter(x => x !== cc);
+      q('#cHistL').innerHTML = hist.length ? hist.map(x => '<div class="exrow" data-id="' + x.id + '"><div class="t"><b>' + esc(x.date.slice(0, 16).replace('T', ' ')) + '</b><small>' + x.readings.length + ' meraní' +
+        (x.res ? ' · kvalita ' + WT.fmt(x.res.delta, 3) : '') + (x.written ? ' · zapísaná' : '') + '</small></div><button class="btn sm" data-a="csv">CSV</button>' +
+        (x.backup ? '<button class="btn sm" data-a="undo">Vrátiť pôvodné</button>' : '') + '</div>').join('') : '<p class="muted">Žiadne.</p>';
+      q('#cHistL').querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
+        const x = CALS.find(k => k.id === b.closest('[data-id]').dataset.id);
+        if (b.dataset.a === 'csv') download(calName(x), calCSV(x), 'text/csv'); else undoTo(x);
+      });
+    }
+    async function undoTo(x) {
+      if (!calCan()) { toast('Pripoj DistoX', 'bad'); return; }
+      if (!await confirmBox('Zapísať do DistoX koeficienty, ktoré v ňom boli pred kalibráciou ' + x.date.slice(0, 16).replace('T', ' ') + '?', 'Vrátiť')) return;
+      try { state('Zapisujem…'); await calWriteCoeff(x.backup); x.restored = new Date().toISOString(); saveCals(); toast('Pôvodné koeficienty vrátené', 'ok'); }
+      catch (e) { toast('Zápis zlyhal: ' + (e.message || e), 'bad'); }
+      render();
+    }
+    q('#cOn').onclick = async () => { if (!dev || !(await dev.command('calibOn'))) toast('Prístroj nie je pripojený'); render(); };
+    q('#cOff').onclick = async () => { if (!dev || !(await dev.command('calibOff'))) toast('Prístroj nie je pripojený'); render(); };
+    q('#cShot').onclick = () => doShot();
+    q('#cNew').onclick = async () => {
+      const cc = viewCal();
+      if (cc.readings.length && !await confirmBox('Začať novú kalibráciu? Doterajšie merania (' + cc.readings.length + ') ostanú v zozname predchádzajúcich.', 'Nová')) return;
+      if (cc.readings.length) { cc.done = true; newCal(); }
+      render();
+    };
+    calUI = { render };
+    render();
+    if (calCan() && !dev.fw) dev.memRead(0xe000).then(fw => { dev.fw = Array.from(fw); if (S.calNL == null) q('#cNL').checked = WT.fwNonLinear(dev.fw); render(); }).catch(() => {});
   }
 
   // ============================== merania ==============================
@@ -2171,7 +2666,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<div class="note" id="dtNote"></div>' +
       '<label class="check" id="dAllL"><input type="checkbox" id="dAll"> Ukázať všetky sériové zariadenia (ak DistoX v zozname chýba)</label>' +
       '<label class="check"><input type="checkbox" id="dAuto"' + (S.autoRe ? ' checked' : '') + '> Automaticky sa znovu pripájať</label>' +
-      '<div class="row gap"><button class="btn" id="dLon">Laser zap.</button><button class="btn" id="dLoff">Laser vyp.</button><button class="btn" id="dShot">Meraj</button><button class="btn" id="dSimAuto">Sim. auto</button></div>' +
+      '<div class="row gap"><button class="btn" id="dLon">Laser zap.</button><button class="btn" id="dLoff">Laser vyp.</button><button class="btn" id="dShot">Meraj</button><button class="btn" id="dSimAuto">Sim. auto</button><button class="btn" id="dCal">Kalibrácia…</button></div>' +
       '<details><summary>Denník komunikácie</summary><pre id="devLog" class="log"></pre></details>';
     const m = modal('Prístroj', body, [
       { label: 'Odpojiť', onClick: async () => { S.devOK = false; saveSettings(); if (dev) await dev.disconnect(); return false; } },
@@ -2210,6 +2705,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     el.querySelector('#dLon').onclick = () => dev && dev.command('laserOn');
     el.querySelector('#dLoff').onclick = () => dev && dev.command('laserOff');
     el.querySelector('#dShot').onclick = () => doShot();
+    el.querySelector('#dCal').onclick = () => calDialog();
     el.querySelector('#dSimAuto').onclick = () => { if (dev && dev.auto) { dev._auto = !dev._auto; dev.auto(dev._auto); toast(dev._auto ? 'Simulátor meria každé 1,5 s' : 'Simulátor zastavený'); } };
     el.querySelector('#dAuto').onchange = e => { S.autoRe = e.target.checked; saveSettings(); };
     devLog('—');
@@ -2223,6 +2719,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
       '<label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
+      '<label>Napojenie v Lochu: bod modelu, kde je počiatočná stanica <small>(napr. 25@hlavna; dá sa vybrať aj ťuknutím v Lochu)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
       '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>' +
       '<details' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary><div class="grid2">' +
       '<label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label><label>X<input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
@@ -2235,7 +2732,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         if (!isFinite(decl)) throw new Error('Deklinácia musí byť číslo');
         if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
         sv.name = g('#pName') || sv.name; sv.date = g('#pDate') || sv.date; sv.decl = decl;
-        sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value;
+        sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value; sv.attach = g('#pAttach');
         if (g('#fxSt')) {
           const x = num(g('#fxX')), y = num(g('#fxY')), z = num(g('#fxZ'));
           if (![x, y, z].every(isFinite)) throw new Error('Súradnice fixu musia byť čísla');
@@ -2291,6 +2788,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     sv = WT.normalizeSurvey(s);
     geo = WT.compute(sv);
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
+    publishLive();
     if (isNew) await save(true);
     planView.undo = []; elevView.undo = []; sel = null; undoData = []; editing = null;
     planView.v = null; elevView.v = null;
@@ -2392,6 +2890,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac meraní spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný riadok je nové meranie ručne. ↶ vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
+      '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
+      '<p><b>Loch.</b> Menu → 3D v Lochu: polygón sa po každom meraní ukáže v 3D modeli napojený na bod modelu (Vlastnosti prieskumu alebo ťuknutím v Lochu).</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom meraní; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }
@@ -2410,7 +2910,9 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       { label: 'Prieskumy…', onClick: () => { surveysDialog(); } },
       { label: 'Vlastnosti prieskumu…', onClick: () => { surveyProps(); } },
       { label: 'Prístroj…', onClick: () => { deviceDialog(); } },
+      { label: 'Kalibrácia DistoX…', onClick: () => { calDialog(); } },
       { label: 'Export…', cls: 'pri', onClick: () => { exportDialog(); } },
+      { label: '3D v Lochu (napojené na model)', onClick: () => { openLoch(); } },
       { label: 'Import (PocketTopo .txt / .json)…', onClick: () => { importFile(); } },
       { label: 'Nastavenia…', onClick: () => { settingsDialog(); } },
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },
@@ -2560,7 +3062,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
-    window.WTapp = { orient: () => window.dispatchEvent(new Event('resize')), get survey() { return sv; }, get geo() { return geo; }, get sel() { return sel; }, onMeasurement, showView, get dev() { return dev; }, planView: () => planView, elevView: () => elevView };
+    window.WTapp = { orient: () => window.dispatchEvent(new Event('resize')), get survey() { return sv; }, get geo() { return geo; }, get sel() { return sel; }, onMeasurement, showView, get dev() { return dev; }, get cals() { return CALS; }, planView: () => planView, elevView: () => elevView };
   }
   start();
 })();

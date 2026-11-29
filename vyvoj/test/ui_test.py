@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 DIST, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
 DEMO = '/home/claude/ext/therion/samples/tests/pocket-topo/Demo.txt'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 Handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=DIST)
 class Quiet(Handler.func):
@@ -19,13 +20,19 @@ MOCK = r"""
 (() => {
   // ---- falošný DistoX2 na Web Serial ----
   class FakePort {
-    constructor() { this.acks = []; this.opens = 0; this.failNext = 0; }
+    constructor() { this.acks = []; this.opens = 0; this.failNext = 0; this.mem = { 0xe000: [2, 4, 0, 0] }; for (let k = 0; k < 52; k += 4) this.mem[0x8010 + k] = [k, k + 1, k + 2, k + 3]; }
+    // pamäť DistoX: 0x38 adresa → odpoveď 0x38 adresa + 4 bajty; 0x39 adresa + 4 bajty → zápis a rovnaká odpoveď
+    cmd(a) {
+      const ad = a[1] | (a[2] << 8);
+      if (a[0] === 0x38 && a.length === 3) setTimeout(() => this.push([0x38, a[1], a[2]].concat(this.mem[ad] || [0, 0, 0, 0], [0])), 5);
+      if (a[0] === 0x39 && a.length === 7) { this.mem[ad] = a.slice(3, 7); setTimeout(() => this.push([0x38, a[1], a[2]].concat(a.slice(3, 7), [0])), 5); }
+    }
     getInfo() { return { bluetoothServiceClassId: '00001101-0000-1000-8000-00805f9b34fb' }; }
     async open() {
       if (this.failNext > 0) { this.failNext--; throw new DOMException('Device off', 'NetworkError'); }
       this.opens++; const self = this;
       this.readable = new ReadableStream({ start(c) { self.ctrl = c; } });
-      this.writable = new WritableStream({ write(ch) { self.acks.push(Array.from(ch)); } });
+      this.writable = new WritableStream({ write(ch) { const a = Array.from(ch); self.acks.push(a); self.cmd(a); } });
     }
     async close() {}
     push(b) { this.ctrl.enqueue(new Uint8Array(b)); }
@@ -337,6 +344,54 @@ with sync_playwright() as p:
     open(f'{OUT}/export.th', 'w').write(th)
     page.click('.sheet .x')
 
+    live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')") or 'null')
+    check('živý prieskum pre Loch v localStorage', live and live['app'] == 'WebTopo' and live['id'] == page.evaluate('WTapp.survey.id') and len(live['stations']) == len(page.evaluate('[...WTapp.geo.pos.keys()]')), live and len(live['stations']))
+    page.click('#btnMenu')
+    check('menu: 3D v Lochu', page.locator('.sheet .btn:has-text("3D v Lochu")').count() == 1)
+    page.click('.sheet .btn:has-text("Vlastnosti prieskumu")'); page.fill('#pAttach', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
+    check('napojenie na bod modelu sa uloží a pošle Lochu', json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))['attach'] == '25@hlavna')
+
+    # --- kalibrácia DistoX2 cez Web Serial (surové dáta z testov SexyTopo) ---
+    cal = [list(map(int, l.split(','))) for l in open(f'{ROOT}/test/fixtures/cal_sexytopo_ex1.csv').read().split()]
+    ref = json.load(open(f'{ROOT}/test/fixtures/cal_sexytopo_ex1.ref.json'))
+    page.click('#btnMenu'); page.click('.sheet .btn:has-text("Kalibrácia DistoX")')
+    page.wait_for_function("document.querySelector('#cState') && /firmvér 2\\.4/.test(document.querySelector('#cState').textContent)", timeout=5000)
+    check('kalibrácia: firmvér prečítaný, nelineárna ponúknutá', page.is_checked('#cNL'), page.inner_text('#cState'))
+    a0, nsv = len(page.evaluate('__port.acks')), page.evaluate('WTapp.survey.shots.length')
+    page.click('#cOn'); page.wait_for_timeout(100)
+    check('kalibrácia: príkaz CAL zap (0x31)', page.evaluate('__port.acks')[a0:] == [[0x31]], page.evaluate('__port.acks')[a0:])
+    seq = 0
+    for k, r in enumerate(cal):
+        s16 = lambda v: [v & 0xff, (v >> 8) & 0xff]
+        for typ, xyz in ((2, r[0:3]), (3, r[3:6])):
+            page.evaluate(f'__port.push({json.dumps([(0x80 if seq else 0) | typ] + s16(xyz[0]) + s16(xyz[1]) + s16(xyz[2]) + [k & 0xff])})')
+            if k == 5 and typ == 2: page.evaluate(f'__port.push({json.dumps([(0x80 if seq else 0) | typ] + s16(xyz[0]) + s16(xyz[1]) + s16(xyz[2]) + [k & 0xff])})')  # opakovaný paket
+            seq ^= 1
+        page.wait_for_timeout(15)
+    page.wait_for_timeout(300)
+    rs = page.evaluate('WTapp.cals[0].readings.map(r => [r.gx, r.gy, r.gz, r.mx, r.my, r.mz])')
+    check('kalibrácia: 56 meraní G+M, opakovaný paket ignorovaný', rs == cal, len(rs))
+    check('kalibrácia: merania sa nemiešajú s prieskumom', page.evaluate('WTapp.survey.shots.length') == nsv)
+    page.uncheck('#cNL')
+    page.click('.sheet .btn:has-text("Vypočítať")'); page.wait_for_timeout(200)
+    res = page.evaluate('WTapp.cals[0].res')
+    check('kalibrácia: kvalita a koeficienty ako pôvodný kód (lineárna)', abs(res['delta'] - ref['linear']['delta']) < 1e-4 and res['coeff'] == ref['linear']['coeff'] and res['coverage']['ok'], (res['delta'], res['coverage']))
+    check('kalibrácia: kvalita na obrazovke', 'Kvalita 0,603' in page.inner_text('#cRes') or 'Kvalita 0.603' in page.inner_text('#cRes'), page.inner_text('#cRes'))
+    page.screenshot(path=f'{OUT}/16_kalibracia.png')
+    old = [page.evaluate(f'__port.mem[{0x8010 + k}]') for k in range(0, 52, 4)]
+    a1 = len(page.evaluate('__port.acks'))
+    page.click('.sheet .btn.pri:has-text("Zapísať do DistoX")')
+    page.click('.modal:last-child .btn.bad:has-text("Zapísať")')
+    page.wait_for_function("WTapp.cals[0].written", timeout=8000)
+    mem = sum([page.evaluate(f'__port.mem[{0x8010 + k}]') for k in range(0, 52, 4)], [])
+    cmds = page.evaluate('__port.acks')[a1:]
+    check('kalibrácia: CAL vyp pred zápisom, záloha a zápis 13 × 4 bajty', cmds[0] == [0x30] and sum(1 for c in cmds if c[0] == 0x39) == 13 and mem == ref['linear']['coeff'], (cmds[:2], len(cmds)))
+    check('kalibrácia: pôvodné koeficienty uložené', page.evaluate('WTapp.cals[0].backup') == sum(old, []))
+    page.click('#cUndo'); page.click('.modal:last-child .btn.bad:has-text("Vrátiť")')
+    page.wait_for_function("WTapp.cals[0].restored", timeout=8000)
+    check('kalibrácia: vrátenie pôvodných koeficientov', [page.evaluate(f'__port.mem[{0x8010 + k}]') for k in range(0, 52, 4)] == old)
+    page.click('.sheet .x')
+
     # --- BLE: DistoX BLE ---
     page.click('#devPill')
     page.check('input[name=dt][value=distoxble]')
@@ -416,6 +471,24 @@ with sync_playwright() as p:
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(200)
     check('späť na výšku: spodné lišty', not page.evaluate("document.body.classList.contains('land')") and page.locator('#tabs').bounding_box()['y'] > 780)
     check('záložky sú ikony', page.locator('#tabs [data-v] svg').count() == 3 and page.inner_text('#tabs').strip() == '')
+    # --- kalibrácia so simulátorom ---
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
+    page.click('#devPill'); page.check('input[name=dt][value=sim]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')
+    page.wait_for_function("WTapp.dev && WTapp.dev.type === 'sim' && WTapp.dev.state === 'on'"); page.click('.sheet .x')
+    page.click('#btnMenu'); page.click('.sheet .btn:has-text("Kalibrácia DistoX")'); page.wait_for_timeout(200)
+    page.click('#cNew'); page.wait_for_timeout(100)
+    if page.locator('.modal:last-child .btn.bad:has-text("Nová")').count(): page.click('.modal:last-child .btn.bad:has-text("Nová")')
+    page.click('#cOn')
+    page.evaluate('for (let k = 0; k < 56; k++) WTapp.dev.command("shot")'); page.wait_for_timeout(900)
+    page.check('#cNL'); page.click('.sheet .btn:has-text("Vypočítať")'); page.wait_for_timeout(200)
+    r = page.evaluate('WTapp.cals[0].res')
+    check('simulátor: 56 meraní, kvalita pod 0,2, nelineárna', r and r['n'] == 56 and r['delta'] < 0.2 and r['nl'] and r['coverage']['ok'], r and (r['n'], r['delta']))
+    page.click('.sheet .btn.pri:has-text("Zapísať do DistoX")'); page.click('.modal:last-child .btn.bad:has-text("Zapísať")')
+    page.wait_for_function("WTapp.cals[0].written", timeout=8000)
+    sm = page.evaluate('(() => { const o = []; for (let k = 0; k < 52; k += 4) o.push(...WTapp.dev.sim.memRead(0x8010 + k)); return o; })()')
+    check('simulátor: koeficienty zapísané', sm == r['coeff'])
+    page.screenshot(path=f'{OUT}/17_kalibracia_sim.png')
+    page.click('.sheet .x')
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))

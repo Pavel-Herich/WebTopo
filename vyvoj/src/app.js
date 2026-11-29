@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.8';
+  const APP_VERSION = '1.9';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -101,7 +101,15 @@
     sv.modified = Date.now();
     geo = WT.compute(sv);
     save(saveNow);
+    publishLive();
     renderAll();
+  }
+  // Loch (loch.js na tom istom pôvode) číta aktuálny prieskum z localStorage a zobrazí ho v 3D modeli
+  function publishLive() { try { localStorage.setItem(WT.LIVE_KEY, JSON.stringify(WT.toLive(sv))); } catch (e) { /* plné úložisko */ } }
+  function openLoch() {
+    publishLive();
+    const w = window.open(new URL('../loch.js/?webtopo=1', location.href).href, 'loch');
+    if (!w) toast('Prehliadač nepovolil otvoriť Loch', 'bad');
   }
 
   // ---------------- spätná väzba ----------------
@@ -267,6 +275,8 @@
             this.log('← ' + WT.hex(r.p) + ' ' + r.msg.type + (r.dup ? ' (opakovanie)' : ''));
             if (r.ack != null) await writer.write(Uint8Array.of(r.ack));
             if (r.msg.type === 'shot' && !r.dup) this.emit(r.msg);
+            else if (r.msg.type === 'calib' && !r.dup) calPacket(this, r.p);
+            else if (r.msg.type === 'reply') this.onReply(WT.memReply(r.p)); // aj „opakovanie“ – rovnaká odpoveď na rovnakú adresu
           }
         }
       } catch (e) { this.log('Spojenie prerušené: ' + (e.message || e)); }
@@ -287,7 +297,29 @@
     async command(c) {
       const b = WT.DISTOX_CMD[c];
       if (b == null || !this.writer) return false;
-      await this.writer.write(Uint8Array.of(b)); this.log('→ ' + b.toString(16)); return true;
+      await this.writer.write(Uint8Array.of(b)); this.log('→ ' + b.toString(16));
+      if (c === 'calibOn' || c === 'calibOff') this.cal = c === 'calibOn';
+      return true;
+    }
+    // pamäť DistoX: požiadavky po jednej, odpoveď 0x38 s rovnakou adresou, 3 pokusy
+    onReply(rep) { const p = this.pend; if (p && rep && rep.addr === p.addr) { this.pend = null; clearTimeout(p.t); p.res(rep.data); } }
+    memReq(cmd, addr) {
+      const once = () => new Promise((res, rej) => {
+        if (!this.writer) { rej(new Error('Prístroj nie je pripojený')); return; }
+        const p = { addr, res, t: setTimeout(() => { if (this.pend === p) this.pend = null; rej(new Error('DistoX neodpovedá (0x' + addr.toString(16) + ')')); }, 2000) };
+        this.pend = p;
+        this.writer.write(cmd).catch(e => { clearTimeout(p.t); if (this.pend === p) this.pend = null; rej(e); });
+      });
+      const go = async () => { let err; for (let k = 0; k < 3; k++) { try { return await once(); } catch (e) { err = e; } } throw err; };
+      const q = (this.mq || Promise.resolve()).then(go, go);
+      this.mq = q.catch(() => {});
+      return q;
+    }
+    memRead(addr) { return this.memReq(WT.memReadCmd(addr), addr); }
+    async memWrite(addr, d) {
+      const r = await this.memReq(WT.memWriteCmd(addr, d), addr);
+      if (!Array.from(d).every((v, k) => v === r[k])) throw new Error('DistoX zápis nepotvrdil (0x' + addr.toString(16) + ')');
+      return r;
     }
     async disconnect() {
       this.stopped = true; clearTimeout(this.rt);
@@ -457,7 +489,13 @@
 
   class SimDev extends BaseDev {
     async connect() { this.sim = new WT.Simulator((Date.now() & 0xffff) + 1); this.name = 'Simulátor'; this.setState('on', 'Simulátor'); }
-    async command(c) { if (c === 'shot') setTimeout(() => this.emit(this.sim.next()), 200); return true; }
+    async command(c) {
+      if (c === 'calibOn' || c === 'calibOff') { this.cal = c === 'calibOn'; return true; }
+      if (c === 'shot') setTimeout(() => { if (this.cal) calReading(this, this.sim.calReading()); else this.emit(this.sim.next()); }, 200);
+      return true;
+    }
+    memRead(addr) { return new Promise(r => setTimeout(() => r(Uint8Array.from(this.sim.memRead(addr))), 15)); }
+    memWrite(addr, d) { return new Promise(r => setTimeout(() => r(this.sim.memWrite(addr, d)), 15)); }
     auto(on) { clearInterval(this.ti); if (on) this.ti = setInterval(() => this.command('shot'), 1500); }
     async disconnect() { this.auto(false); this.stopped = true; this.setState('off', 'Odpojené'); }
   }
@@ -474,6 +512,159 @@
     if (devLogLines.length > 200) devLogLines.splice(0, devLogLines.length - 200);
     const el = document.getElementById('devLog');
     if (el) { el.textContent = devLogLines.slice(-60).join('\n'); el.scrollTop = el.scrollHeight; }
+  }
+
+  // ============================== kalibrácia DistoX ==============================
+  // Merania (surové G a M) sa ukladajú hneď po príchode; výpočet: WT.calibrate (algoritmus B. Heeba).
+  let CALS = [];
+  try { CALS = JSON.parse(localStorage.getItem('wt.calib') || '[]'); } catch (e) { CALS = []; }
+  const saveCals = () => { try { localStorage.setItem('wt.calib', JSON.stringify(CALS.slice(0, 20))); } catch (e) { toast('Kalibráciu sa nepodarilo uložiť', 'bad'); } };
+  const newCal = () => { CALS.unshift({ id: WT.uid(), date: new Date().toISOString(), readings: [] }); saveCals(); return CALS[0]; };
+  const curCal = () => (CALS[0] && !CALS[0].done) ? CALS[0] : newCal();   // kam pribúdajú merania
+  const viewCal = () => CALS[0] || newCal();                                // čo ukazuje okno (aj zapísaná)
+  let calUI = null;
+  const CAL_ROLL = ['displej hore', 'displej vpravo', 'displej dole', 'displej vľavo'];
+  function calStep(n) {
+    const k = Math.floor(n / 4), r = CAL_ROLL[n % 4];
+    if (n >= 56) return 'Hotových 56 meraní – môžeš vypočítať (ďalšie merania sa tiež použijú).';
+    const what = k < 4 ? 'presný smer ' + (k + 1) + '/4: vodorovne na pevný bod, pri všetkých 4 natočeniach ten istý'
+      : k === 4 ? 'zvislo hore' : k === 5 ? 'zvislo dole'
+      : k < 10 ? 'roh kocky hore (asi 35° nad vodorovnou), ' + (k - 5) + '/4 – vždy o 90° ďalej'
+      : 'roh kocky dole (asi 35° pod vodorovnou), ' + (k - 9) + '/4 – vždy o 90° ďalej';
+    return 'Smer ' + (k + 1) + '/14 – ' + what + ' · ' + r;
+  }
+  function calPacket(d, p) {
+    const v = WT.decodeCalPacket(p); if (!v) return;
+    d.cal = true;
+    if (v.kind === 'G') { d.calG = v; return; }
+    if (!d.calG) return;
+    const g = d.calG; d.calG = null;
+    calReading(d, { gx: g.x, gy: g.y, gz: g.z, mx: v.x, my: v.y, mz: v.z });
+  }
+  function calReading(d, r) {
+    const c = curCal();
+    c.readings.push(Object.assign(r, { t: Date.now() })); c.res = null; c.dev = d.name; saveCals();
+    beep([660]); vib(30);
+    if (calUI) calUI.render(); else toast('Kalibračné meranie ' + c.readings.length + ' / 56');
+  }
+  const calCan = () => !!(dev && dev.state === 'on' && dev.memRead);
+  async function calReadCoeff() {
+    const out = [];
+    for (let k = 0; k < WT.CAL.N_COEFF; k += 4) out.push(...await dev.memRead(WT.CAL.ADDR + k));
+    return out;
+  }
+  async function calWriteCoeff(bytes) {
+    for (let k = 0; k < WT.CAL.N_COEFF; k += 4) await dev.memWrite(WT.CAL.ADDR + k, bytes.slice(k, k + 4));
+    const back = await calReadCoeff();
+    if (!back.every((v, k) => v === bytes[k])) throw new Error('Kontrolné čítanie koeficientov nesedí – zapíš znova');
+  }
+  const calCSV = c => 'gx,gy,gz,mx,my,mz,vypnute\n' + c.readings.map(r => [r.gx, r.gy, r.gz, r.mx, r.my, r.mz, r.off ? 1 : 0].join(',')).join('\n') + '\n';
+  const calName = c => 'kalibracia_' + c.date.slice(0, 16).replace('T', '_').replace(':', '') + '.csv';
+  function calDialog() {
+    const c = viewCal();
+    const body = '<p id="cState" class="state"></p>' +
+      '<div class="row gap"><button class="btn sm" id="cOn">Zapnúť CAL</button><button class="btn sm" id="cOff">Vypnúť CAL</button><button class="btn sm" id="cShot">Meraj</button><button class="btn sm bad" id="cNew">Nová kalibrácia</button></div>' +
+      '<details><summary>Ako kalibrovať</summary><div class="help"><p>Mimo budov, áut a kovov (v lese alebo v jaskyni). Po každej výmene batérie znova.</p>' +
+      '<p>56 meraní: 14 smerov, každý 4× – displej hore, vpravo, dole, vľavo. Prvé 4 smery sú presné: vodorovne na ten istý bod pri všetkých štyroch natočeniach. Potom zvislo hore, zvislo dole a 8 rohov kocky (4 šikmo hore, 4 šikmo dole, vždy o 90° ďalej). Pri každom meraní chvíľu podrž prístroj v pokoji.</p>' +
+      '<p>Kvalita (priemerná chyba) má byť pod 0,5. Po zápise skontroluj: ten istý bod zmeraj 4× (displej hore, vpravo, dole, vľavo) – azimut a sklon sa majú zhodovať na pár desatín stupňa.</p></div></details>' +
+      '<p id="cStep" class="note"></p>' +
+      '<div id="cTbl" class="caltbl"></div>' +
+      '<label class="check"><input type="checkbox" id="cNL"> Nelineárna kalibrácia (DistoX2 s firmvérom 2.3 a novším)</label>' +
+      '<div id="cRes"></div>' +
+      '<details id="cHist"><summary>Predchádzajúce kalibrácie</summary><div id="cHistL"></div></details>';
+    const m = modal('Kalibrácia DistoX', body, [
+      { label: 'Export CSV', onClick: () => { download(calName(viewCal()), calCSV(viewCal()), 'text/csv'); return false; } },
+      { label: 'Vypočítať', onClick: () => { compute(); return false; } },
+      { label: 'Zapísať do DistoX', cls: 'pri', onClick: () => writeIt() }
+    ], { wide: true, onClose: () => { calUI = null; } });
+    const el = m.el, q = s => el.querySelector(s);
+    if (S.calNL != null) q('#cNL').checked = !!S.calNL;
+    q('#cNL').onchange = () => { S.calNL = q('#cNL').checked; saveSettings(); const cc = viewCal(); cc.res = null; saveCals(); render(); };
+    function compute() {
+      const cc = viewCal();
+      if (cc.readings.filter(r => !r.off).length < 16) { toast('Treba aspoň 16 meraní (najlepšie 56)', 'bad'); return; }
+      const r = WT.calibrate(cc.readings, q('#cNL').checked);
+      const idx = cc.readings.map((x, k) => x.off ? -1 : k).filter(k => k >= 0), errs = new Array(cc.readings.length).fill(null), sets = new Array(cc.readings.length).fill(null);
+      r.errs.forEach((e, k) => { errs[idx[k]] = e; });
+      r.sets.forEach((s, j) => s.forEach(k => { sets[idx[k]] = j + 1; }));
+      cc.res = { delta: r.delta, it: r.it, maxErr: r.maxErr, nl: r.nonLinear, grouped: r.grouped, coverage: r.coverage, coeff: Array.from(r.coeff), errs, sets, n: r.n };
+      saveCals(); render();
+    }
+    async function writeIt() {
+      const cc = viewCal(), r = cc.res;
+      if (!r) { toast('Najprv Vypočítať'); return false; }
+      if (!calCan()) { toast('Pripoj DistoX (klasický Bluetooth) alebo simulátor', 'bad'); return false; }
+      const warn = [];
+      if (r.delta >= 0.5) warn.push('kvalita ' + WT.fmt(r.delta, 2) + ' je nad 0,5');
+      if (!r.coverage.ok) warn.push('chýbajú niektoré smery');
+      if (!r.grouped) warn.push('prvé 4 smery nemajú po 4 meraniach');
+      if (!await confirmBox((warn.length ? 'Pozor: ' + warn.join(', ') + '. ' : '') + 'Zapísať nové koeficienty do DistoX? Pôvodné sa najprv uložia, dajú sa vrátiť.', 'Zapísať')) return false;
+      try {
+        state('Zapisujem…');
+        if (dev.cal) await dev.command('calibOff');
+        if (!cc.backup) { cc.backup = await calReadCoeff(); saveCals(); }
+        await calWriteCoeff(r.coeff);
+        cc.written = new Date().toISOString(); cc.done = true; saveCals();
+        toast('Koeficienty zapísané a overené', 'ok');
+      } catch (e) { toast('Zápis zlyhal: ' + (e.message || e), 'bad'); }
+      render(); return false;
+    }
+    function state(txt) {
+      const s = q('#cState');
+      if (txt) { s.textContent = txt; return; }
+      if (!dev || dev.state !== 'on') s.textContent = 'Prístroj nie je pripojený – merania prídu po pripojení.';
+      else if (!dev.memRead) s.textContent = dev.name + ': kalibrácia funguje cez DistoX2 / DistoX (klasický Bluetooth) alebo simulátor, DistoX BLE zatiaľ nie.';
+      else s.textContent = dev.name + (dev.fw ? ' · firmvér ' + dev.fw[0] + '.' + dev.fw[1] : '') + ' · kalibračný režim ' + (dev.cal ? 'ZAP (na displeji CAL)' : 'VYP');
+    }
+    function render() {
+      const cc = viewCal(), r = cc.res, n = cc.readings.length;
+      state();
+      q('#cStep').textContent = 'Meraní: ' + n + ' · ďalej: ' + calStep(n);
+      const rows = cc.readings.map((x, k) => {
+        const d = WT.calRawDir(x), e = r && r.errs[k], bad = e != null && e > 1.5;
+        return '<tr data-k="' + k + '" class="' + (x.off ? 'off' : '') + '"><td>' + (k + 1) + '</td><td>' + WT.fmt(d.a, 1) + '</td><td>' + WT.fmt(d.i, 1) + '</td><td>' + WT.fmt(d.roll, 0) + '</td>' +
+          '<td>' + (r && r.sets[k] ? r.sets[k] : '') + '</td><td class="' + (bad ? 'bad' : '') + '">' + (e != null ? WT.fmt(e, 2) : '') + '</td><td>' + (x.off ? '✕' : '✓') + '</td></tr>';
+      }).join('');
+      q('#cTbl').innerHTML = n ? '<table><thead><tr><th>#</th><th>Azimut</th><th>Sklon</th><th>Natoč.</th><th>Sada</th><th>Odch. °</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<p class="muted">Zapni kalibračný režim a meraj. Smery v tabuľke sú nekalibrované.</p>';
+      q('#cTbl').querySelectorAll('tr[data-k]').forEach(tr => tr.onclick = () => { const x = cc.readings[+tr.dataset.k]; x.off = !x.off; cc.res = null; saveCals(); render(); });
+      if (r) {
+        const cv = r.coverage.count, tg = r.coverage.target, cvt = (k, l) => '<span class="' + (cv[k] >= tg[k] ? 'y' : 'n') + '">' + l + ' ' + cv[k] + '/' + tg[k] + '</span>';
+        q('#cRes').innerHTML = '<div class="calres"><p><b class="' + (r.delta < 0.5 ? 'y' : 'n') + '">Kvalita ' + WT.fmt(r.delta, 3) + '</b> <small>(má byť pod 0,5)</small> · ' + r.n + ' meraní · ' + r.it + ' iterácií · ' + (r.nl ? 'nelineárna' : 'lineárna') + '</p>' +
+          '<p>Najväčšia odchýlka v sade ' + WT.fmt(r.maxErr, 2) + '°</p><p class="caps">' + cvt('horizontal', 'vodorovne') + cvt('cornerUp', 'šikmo hore') + cvt('cornerDown', 'šikmo dole') + cvt('up', 'hore') + cvt('down', 'dole') + '</p>' +
+          (r.grouped ? '' : '<p class="note">Prvé 4 smery nemajú po 4 meraniach – výsledok nemusí byť dobrý.</p>') +
+          (cc.written ? '<p class="y">Zapísané do DistoX ' + esc(cc.written.slice(0, 16).replace('T', ' ')) + '</p>' : '') +
+          (cc.backup ? '<button class="btn sm" id="cUndo">Vrátiť pôvodné koeficienty</button>' : '') + '</div>';
+        const u = q('#cUndo'); if (u) u.onclick = () => undoTo(cc);
+      } else q('#cRes').innerHTML = '';
+      const hist = CALS.filter(x => x !== cc);
+      q('#cHistL').innerHTML = hist.length ? hist.map(x => '<div class="exrow" data-id="' + x.id + '"><div class="t"><b>' + esc(x.date.slice(0, 16).replace('T', ' ')) + '</b><small>' + x.readings.length + ' meraní' +
+        (x.res ? ' · kvalita ' + WT.fmt(x.res.delta, 3) : '') + (x.written ? ' · zapísaná' : '') + '</small></div><button class="btn sm" data-a="csv">CSV</button>' +
+        (x.backup ? '<button class="btn sm" data-a="undo">Vrátiť pôvodné</button>' : '') + '</div>').join('') : '<p class="muted">Žiadne.</p>';
+      q('#cHistL').querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
+        const x = CALS.find(k => k.id === b.closest('[data-id]').dataset.id);
+        if (b.dataset.a === 'csv') download(calName(x), calCSV(x), 'text/csv'); else undoTo(x);
+      });
+    }
+    async function undoTo(x) {
+      if (!calCan()) { toast('Pripoj DistoX', 'bad'); return; }
+      if (!await confirmBox('Zapísať do DistoX koeficienty, ktoré v ňom boli pred kalibráciou ' + x.date.slice(0, 16).replace('T', ' ') + '?', 'Vrátiť')) return;
+      try { state('Zapisujem…'); await calWriteCoeff(x.backup); x.restored = new Date().toISOString(); saveCals(); toast('Pôvodné koeficienty vrátené', 'ok'); }
+      catch (e) { toast('Zápis zlyhal: ' + (e.message || e), 'bad'); }
+      render();
+    }
+    q('#cOn').onclick = async () => { if (!dev || !(await dev.command('calibOn'))) toast('Prístroj nie je pripojený'); render(); };
+    q('#cOff').onclick = async () => { if (!dev || !(await dev.command('calibOff'))) toast('Prístroj nie je pripojený'); render(); };
+    q('#cShot').onclick = () => doShot();
+    q('#cNew').onclick = async () => {
+      const cc = viewCal();
+      if (cc.readings.length && !await confirmBox('Začať novú kalibráciu? Doterajšie merania (' + cc.readings.length + ') ostanú v zozname predchádzajúcich.', 'Nová')) return;
+      if (cc.readings.length) { cc.done = true; newCal(); }
+      render();
+    };
+    calUI = { render };
+    render();
+    if (calCan() && !dev.fw) dev.memRead(0xe000).then(fw => { dev.fw = Array.from(fw); if (S.calNL == null) q('#cNL').checked = WT.fwNonLinear(dev.fw); render(); }).catch(() => {});
   }
 
   // ============================== merania ==============================
@@ -1156,7 +1347,7 @@
       '<div class="note" id="dtNote"></div>' +
       '<label class="check" id="dAllL"><input type="checkbox" id="dAll"> Ukázať všetky sériové zariadenia (ak DistoX v zozname chýba)</label>' +
       '<label class="check"><input type="checkbox" id="dAuto"' + (S.autoRe ? ' checked' : '') + '> Automaticky sa znovu pripájať</label>' +
-      '<div class="row gap"><button class="btn" id="dLon">Laser zap.</button><button class="btn" id="dLoff">Laser vyp.</button><button class="btn" id="dShot">Meraj</button><button class="btn" id="dSimAuto">Sim. auto</button></div>' +
+      '<div class="row gap"><button class="btn" id="dLon">Laser zap.</button><button class="btn" id="dLoff">Laser vyp.</button><button class="btn" id="dShot">Meraj</button><button class="btn" id="dSimAuto">Sim. auto</button><button class="btn" id="dCal">Kalibrácia…</button></div>' +
       '<details><summary>Denník komunikácie</summary><pre id="devLog" class="log"></pre></details>';
     const m = modal('Prístroj', body, [
       { label: 'Odpojiť', onClick: async () => { S.devOK = false; saveSettings(); if (dev) await dev.disconnect(); return false; } },
@@ -1195,6 +1386,7 @@
     el.querySelector('#dLon').onclick = () => dev && dev.command('laserOn');
     el.querySelector('#dLoff').onclick = () => dev && dev.command('laserOff');
     el.querySelector('#dShot').onclick = () => doShot();
+    el.querySelector('#dCal').onclick = () => calDialog();
     el.querySelector('#dSimAuto').onclick = () => { if (dev && dev.auto) { dev._auto = !dev._auto; dev.auto(dev._auto); toast(dev._auto ? 'Simulátor meria každé 1,5 s' : 'Simulátor zastavený'); } };
     el.querySelector('#dAuto').onchange = e => { S.autoRe = e.target.checked; saveSettings(); };
     devLog('—');
@@ -1208,6 +1400,7 @@
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
       '<label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
+      '<label>Napojenie v Lochu: bod modelu, kde je počiatočná stanica <small>(napr. 25@hlavna; dá sa vybrať aj ťuknutím v Lochu)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
       '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>' +
       '<details' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary><div class="grid2">' +
       '<label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label><label>X<input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
@@ -1220,7 +1413,7 @@
         if (!isFinite(decl)) throw new Error('Deklinácia musí byť číslo');
         if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
         sv.name = g('#pName') || sv.name; sv.date = g('#pDate') || sv.date; sv.decl = decl;
-        sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value;
+        sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value; sv.attach = g('#pAttach');
         if (g('#fxSt')) {
           const x = num(g('#fxX')), y = num(g('#fxY')), z = num(g('#fxZ'));
           if (![x, y, z].every(isFinite)) throw new Error('Súradnice fixu musia byť čísla');
@@ -1276,6 +1469,7 @@
     sv = WT.normalizeSurvey(s);
     geo = WT.compute(sv);
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
+    publishLive();
     if (isNew) await save(true);
     planView.undo = []; elevView.undo = []; sel = null; undoData = []; editing = null;
     planView.v = null; elevView.v = null;
@@ -1377,6 +1571,8 @@
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac meraní spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný riadok je nové meranie ručne. ↶ vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
+      '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
+      '<p><b>Loch.</b> Menu → 3D v Lochu: polygón sa po každom meraní ukáže v 3D modeli napojený na bod modelu (Vlastnosti prieskumu alebo ťuknutím v Lochu).</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom meraní; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }
@@ -1395,7 +1591,9 @@
       { label: 'Prieskumy…', onClick: () => { surveysDialog(); } },
       { label: 'Vlastnosti prieskumu…', onClick: () => { surveyProps(); } },
       { label: 'Prístroj…', onClick: () => { deviceDialog(); } },
+      { label: 'Kalibrácia DistoX…', onClick: () => { calDialog(); } },
       { label: 'Export…', cls: 'pri', onClick: () => { exportDialog(); } },
+      { label: '3D v Lochu (napojené na model)', onClick: () => { openLoch(); } },
       { label: 'Import (PocketTopo .txt / .json)…', onClick: () => { importFile(); } },
       { label: 'Nastavenia…', onClick: () => { settingsDialog(); } },
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },
@@ -1545,7 +1743,7 @@
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
-    window.WTapp = { orient: () => window.dispatchEvent(new Event('resize')), get survey() { return sv; }, get geo() { return geo; }, get sel() { return sel; }, onMeasurement, showView, get dev() { return dev; }, planView: () => planView, elevView: () => elevView };
+    window.WTapp = { orient: () => window.dispatchEvent(new Event('resize')), get survey() { return sv; }, get geo() { return geo; }, get sel() { return sel; }, onMeasurement, showView, get dev() { return dev; }, get cals() { return CALS; }, planView: () => planView, elevView: () => elevView };
   }
   start();
 })();

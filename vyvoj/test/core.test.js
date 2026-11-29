@@ -305,4 +305,90 @@ ok('Simulátor produkuje ťahy', () => {
   for (let k = 0; k < 60; k++) WT.addMeasurement(s, sim.next());
   assert(WT.stats(s).legs >= 5, 'aspoň 5 ťahov');
 });
+ok('Živý prieskum pre Loch: od počiatočnej stanice, magnetické azimuty, deklinácia zvlášť', () => {
+  const s = WT.newSurvey('Živý');
+  WT.addMeasurement(s, { d: 2, a: 270, i: 5 });
+  for (const m of [{ d: 100, a: 0, i: 0 }, { d: 100, a: 0, i: 0 }, { d: 100, a: 0, i: 0 }, { d: 50, a: 90, i: 30 }, { d: 50, a: 90, i: 30 }, { d: 50, a: 90, i: 30 }]) WT.addMeasurement(s, m);
+  s.shots.push({ id: 'x', from: 'A', to: 'B', d: 5, a: 0, i: 0, ext: 1 });  // nespojená časť sa neposiela
+  let L = WT.toLive(s);
+  assert.strictEqual(L.decl, null, 'nezadaná deklinácia');
+  s.decl = 6; s.attach = '25@hlavna';
+  L = WT.toLive(s);
+  assert.deepStrictEqual([L.app, L.v, L.decl, L.start, L.attach, L.cur], ['WebTopo', 1, 6, '1', '25@hlavna', '3']);
+  assert.deepStrictEqual(L.stations, [['1', 0, 0, 0], ['2', 0, 100, 0], ['3', 43.301, 100, 25]], 'bez deklinácie, od stanice 1');
+  assert.deepStrictEqual(L.legs, [[0, 1], [1, 2]]);
+  assert.deepStrictEqual(L.splays, [[0, -1.992, 0, 0.174]]);
+  assert.strictEqual(WT.LIVE_KEY, 'webtopo.live');
+});
+
+// ---------------- kalibrácia DistoX ----------------
+// Surové kalibračné dáta z testov SexyTopo (CalibrationCalculatorTest.java). Referenčné výsledky dal
+// pôvodný Java kód SexyTopo (CalibAlgorithm.java, preklad Heebovho C# z PocketTopo) na týchto dátach;
+// delta zodpovedá hodnotám z PocketTopo uvedeným v teste SexyTopo (0,603272 / 0,5775869 / 0,6157666 / 0,6132727).
+const calData = f => fs.readFileSync(__dirname + '/fixtures/' + f, 'utf8').trim().split('\n')
+  .map(l => { const v = l.split(',').map(Number); return { gx: v[0], gy: v[1], gz: v[2], mx: v[3], my: v[4], mz: v[5] }; });
+const s16 = (b, k) => ((b[k] | (b[k + 1] << 8)) << 16) >> 16, s8 = x => x >= 128 ? x - 256 : x;
+ok('Kalibrácia: rovnaký výsledok ako pôvodný kód (SexyTopo/PocketTopo)', () => {
+  for (const ex of ['ex1', 'ex2']) {
+    const rs = calData('cal_sexytopo_' + ex + '.csv'), ref = JSON.parse(fs.readFileSync(__dirname + '/fixtures/cal_sexytopo_' + ex + '.ref.json', 'utf8'));
+    assert.strictEqual(rs.length, 56);
+    for (const nl of [false, true]) {
+      const r = WT.calibrate(rs, nl), R = ref[nl ? 'nonlinear' : 'linear'];
+      near(r.delta, R.delta, 1e-4);
+      if (!nl) assert.strictEqual(r.it, R.it, 'počet iterácií');
+      for (let k = 0; k < 48; k += 2) assert(Math.abs(s16(r.coeff, k) - s16(R.coeff, k)) <= (nl ? 1 : 0), ex + ' koeficient ' + k);
+      for (let k = 48; k < 52; k++) assert(Math.abs(s8(r.coeff[k]) - s8(R.coeff[k])) <= (nl ? 1 : 0), ex + ' nelineárny ' + k);
+      assert.strictEqual(r.coeff[51], 0xff);
+      if (!nl) assert.deepStrictEqual([r.coeff[48], r.coeff[49], r.coeff[50]], [0xff, 0xff, 0xff]);
+      assert.strictEqual(r.sets.length, 14); assert(r.sets.every(x => x.length === 4)); assert(r.grouped && r.coverage.ok);
+      if (ex === 'ex1') assert(r.errs.every(e => e < 1.5), 'chyby meraní < 1,5° (ako test SexyTopo)');
+    }
+  }
+  console.log('     delta ex1 ' + WT.calibrate(calData('cal_sexytopo_ex1.csv'), false).delta.toFixed(6) + ' / ' + WT.calibrate(calData('cal_sexytopo_ex1.csv'), true).delta.toFixed(6));
+});
+ok('Kalibrácia: poradie skupín a meranie navyše (ako testy SexyTopo)', () => {
+  const rs = calData('cal_sexytopo_ex1.csv');
+  const sw = rs.slice(0, 4).concat(rs.slice(8, 12), rs.slice(4, 8), rs.slice(12));
+  near(WT.calibrate(sw, false).delta, WT.calibrate(rs, false).delta, 0.01);
+  const ex = rs.slice(); ex.splice(6, 0, rs[6]);
+  const sets = WT.calSets(ex);
+  assert.strictEqual(sets.length, 14); assert.strictEqual(sets[1].length, 5);
+  near(WT.calibrate(ex, false).delta, WT.calibrate(rs, false).delta, 0.1);
+  const off = rs.map((r, k) => k === 30 ? Object.assign({}, r, { off: true }) : r);
+  assert.strictEqual(WT.calibrate(off, false).n, 55, 'vypnuté meranie sa vynechá');
+  assert.throws(() => WT.calibrate(rs.slice(0, 12), false), /aspoň 16/);
+});
+ok('Kalibrácia: simulovaný prístroj sa skalibruje na 0,2°', () => {
+  for (const seed of [3, 11, 2024]) {
+    const sim = new WT.Simulator(seed); sim.calInit();
+    const rs = sim.cplan.map(() => sim.calReading());
+    for (const nl of [false, true]) {
+      const r = WT.calibrate(rs, nl), c = WT.calFromCoeff(r.coeff);
+      assert(r.delta < 0.2, 'delta ' + r.delta);
+      rs.forEach((x, k) => {
+        const [g, m] = WT.calApply(c, x), d = WT.calDirection(g, m), p = sim.cplan[k];
+        assert(Math.abs(d.i - p.i) < 0.2, 'sklon');
+        if (Math.abs(p.i) < 80) assert(Math.abs(((d.a - p.a + 540) % 360) - 180) < 0.2, 'azimut');
+      });
+    }
+  }
+});
+ok('Kalibrácia: koeficienty ↔ bajty, pakety a príkazy pamäte', () => {
+  const r = WT.calibrate(calData('cal_sexytopo_ex2.csv'), true), c = WT.calFromCoeff(r.coeff);
+  assert(c.nonLinear);
+  near(c.aG.y.y, r.aG.y.y, 1 / 16384); near(c.bM.z, r.bM.z, 1 / 24000); near(c.nl.x, r.nl.x, 1 / 2796);
+  assert.deepStrictEqual(Array.from(WT.calCoeff(c)), Array.from(r.coeff), 'opakované zakódovanie dá tie isté bajty');
+  assert(!WT.calFromCoeff(WT.calibrate(calData('cal_sexytopo_ex2.csv'), false).coeff).nonLinear);
+  const g = WT.decodeCalPacket([0x82, 0x01, 0x31, 0xff, 0xff, 0x00, 0x80, 7]);
+  assert.deepStrictEqual(g, { kind: 'G', x: 0x3101, y: -1, z: -32768, idx: 7 });
+  assert.strictEqual(WT.decodeCalPacket([0x03, 0, 0, 0, 0, 0, 0, 0]).kind, 'M');
+  assert.strictEqual(WT.decodeCalPacket([0x01, 0, 0, 0, 0, 0, 0, 0]), null);
+  assert.deepStrictEqual(Array.from(WT.memReadCmd(0x8010)), [0x38, 0x10, 0x80]);
+  assert.deepStrictEqual(Array.from(WT.memWriteCmd(0x8014, [1, 2, 3, 4])), [0x39, 0x14, 0x80, 1, 2, 3, 4]);
+  assert.deepStrictEqual(WT.memReply([0x38, 0x14, 0x80, 1, 2, 3, 4, 0]), { addr: 0x8014, data: Uint8Array.of(1, 2, 3, 4) });
+  assert(WT.fwNonLinear([2, 3]) && WT.fwNonLinear([2, 5]) && !WT.fwNonLinear([2, 2]) && !WT.fwNonLinear(null));
+  const st = new WT.DistoXStream(), out = st.push([0x82, 1, 2, 3, 4, 5, 6, 0, 0x38, 0x10, 0x80, 9, 9, 9, 9, 0]);
+  assert.deepStrictEqual(out.map(x => [x.msg.type, x.ack]), [['calib', 0xd5], ['reply', null]], 'kalibračný paket sa potvrdí, odpoveď pamäte nie');
+});
+
 console.log('\n' + n + ' testov prešlo');
