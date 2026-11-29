@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.11';
+  const APP_VERSION = '1.12';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1634,7 +1634,7 @@
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
-      '<p><b>Loch.</b> Menu → 3D v Lochu: všetky prieskumy sa po každom meraní ukážu v 3D modeli, každý napojený na bod modelu alebo na stanicu iného prieskumu (pri založení, vo Vlastnostiach prieskumu alebo ťuknutím v Lochu).</p>' +
+      '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky prieskumy sa po každom meraní ukážu v 3D modeli, každý napojený na bod modelu alebo na stanicu iného prieskumu (pri založení, vo Vlastnostiach prieskumu alebo ťuknutím v Lochu).</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom meraní; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }
@@ -1655,7 +1655,7 @@
       { label: 'Prístroj…', onClick: () => { deviceDialog(); } },
       { label: 'Kalibrácia DistoX…', onClick: () => { calDialog(); } },
       { label: 'Export…', cls: 'pri', onClick: () => { exportDialog(); } },
-      { label: '3D v Lochu (napojené na model)', href: lochUrl(), target: 'loch', onClick: () => { publishLive(); } },
+      { label: 'Zobraz v 3D v Lochu', href: lochUrl(), target: 'loch', onClick: () => { publishLive(); } },
       { label: 'Import (PocketTopo .txt / .json)…', onClick: () => { importFile(); } },
       { label: 'Nastavenia…', onClick: () => { settingsDialog(); } },
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },

@@ -46,14 +46,14 @@ Algoritmus je prepis CalibAlgorithm.java zo SexyTopo do JavaScriptu (preklad Hee
 
 ## Loch: merané polygóny v 3D modeli
 
-Menu → **3D v Lochu** otvorí [loch.js](https://pavel-herich.github.io/loch.js/) s kartou prieskumov. Je to obyčajný odkaz, prehliadač ho preto neblokuje. Ak je Loch už otvorený, prepne sa naň.
+Menu → **Zobraz v 3D v Lochu** otvorí [loch.js](https://pavel-herich.github.io/loch.js/) s kartou prieskumov. Je to obyčajný odkaz, prehliadač ho preto neblokuje. Ak je Loch už otvorený, prepne sa naň.
 
 - WebTopo po každom meraní uloží do úložiska prehliadača (`webtopo.live`) **všetky prieskumy**. Loch beží na tej istej adrese pavel-herich.github.io, prečíta ich a hneď prekreslí v otvorenom modeli. Funguje to na tom istom telefóne v tom istom Chrome.
 - Každý prieskum sa napojí počiatočnou stanicou:
   - na **bod modelu** (`25@hlavna`),
   - alebo na **stanicu iného prieskumu WebTopo** (`12@Prvý deň`), napríklad keď druhý deň pokračuje z konca prvého. Nadväzujúci prieskum sa posunie spolu s prvým.
 - Napojenie sa zadáva pri založení prieskumu alebo vo Vlastnostiach prieskumu. V Lochu sa dá vybrať aj ťuknutím: karta WebTopo surveys → Attach… a ťuknúť na stanicu modelu alebo iného prieskumu.
-- Prieskum otvorený vo WebTopo je v Lochu ružový s názvami staníc, ostatné sú fialové s názvom pri začiatku. Karta ukáže pri každom, kde je napojený, alebo prečo nie je nakreslený.
+- Prieskum otvorený vo WebTopo je v Lochu ružový s názvami staníc, ostatné sú fialové s názvom pri začiatku. Karta ukáže pri každom, kde je napojený, alebo prečo nie je nakreslený. Tlačidlom **Hide / Show** pri prieskume ho skryješ alebo zobrazíš, **Hide all / Show all** skryje alebo zobrazí všetky. Skrytý prieskum ďalej drží prieskumy, ktoré sú naň napojené.
 - Azimuty Loch otočí ako Therion: deklinácia z WebTopo, ak je zadaná, inak WMM2025 pre miesto a dátum, plus zbiehavosť meridiánov S-JTSK.
 
 ## Práca v jaskyni
@@ -96,7 +96,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 34 testov jadra. Pakety DistoX, SAP6 a BRIC, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), živý prieskum pre Loch.
-- `test/ui_test.py`: 96 testov rozhrania v Chrome s falošným DistoX2 a DistoX BLE, obidva aj s pamäťou pre kalibráciu (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 97 testov rozhrania v Chrome s falošným DistoX2 a DistoX BLE, obidva aj s pamäťou pre kalibráciu (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 
