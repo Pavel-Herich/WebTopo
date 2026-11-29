@@ -319,6 +319,7 @@ ok('Živý prieskum pre Loch: od počiatočnej stanice, magnetické azimuty, dek
   assert.deepStrictEqual(L.legs, [[0, 1], [1, 2]]);
   assert.deepStrictEqual(L.splays, [[0, -1.992, 0, 0.174]]);
   assert.strictEqual(WT.LIVE_KEY, 'webtopo.live');
+  assert.deepStrictEqual(WT.liveBundle([L], s.id), { app: 'WebTopo', v: 2, current: s.id, surveys: [L] });
 });
 
 // ---------------- kalibrácia DistoX ----------------

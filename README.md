@@ -44,9 +44,17 @@ Menu → **Kalibrácia DistoX…** (alebo Prístroj → Kalibrácia…). Funguje
 
 Algoritmus je prepis CalibAlgorithm.java zo SexyTopo do JavaScriptu (preklad Heebovho C# kódu z PocketTopo, GPL-3.0). Kódovanie koeficientov sa zhoduje s TopoDroidom a SexyTopom, protokol (0x31/0x30, pakety 0x02/0x03, pamäť 0x38/0x39) so SexyTopom, TopoDroidom a malc0/distox. Overenie: na surových dátach z testov SexyTopo dáva prepis tie isté lineárne koeficienty bajt po bajte a rovnaký počet iterácií ako pôvodný Java kód. Nelineárne koeficienty sa líšia najviac o 1 v poslednom mieste (Java počíta vo float). Kvalita 0,603272 / 0,577586 je zhodná s hodnotami z PocketTopo, ktoré uvádza test SexyTopo. Simulovaný prístroj so známou chybou senzorov sa skalibruje na 0,15°. So skutočným DistoX to zatiaľ odskúšané nebolo – pred prvým zápisom si urob Export CSV a skontroluj výsledok meraním toho istého bodu pri 4 natočeniach.
 
-## Loch: meraný polygón v 3D modeli
+## Loch: merané polygóny v 3D modeli
 
-Menu → **3D v Lochu** otvorí [loch.js](https://pavel-herich.github.io/loch.js/) s kartou prieskumu. WebTopo po každom meraní uloží aktuálny prieskum do úložiska prehliadača (`webtopo.live`). Loch beží na tej istej adrese pavel-herich.github.io, prečíta ho a polygón hneď prekreslí v otvorenom modeli. Vo Vlastnostiach prieskumu sa dá zadať **bod modelu**, kde je počiatočná stanica (napr. `25@hlavna`). V Lochu sa dá vybrať aj ťuknutím: File → WebTopo survey… → Attach to station…. Azimuty Loch otočí ako Therion: deklinácia z WebTopo, ak je zadaná, inak WMM2025 pre miesto a dátum, plus zbiehavosť meridiánov S-JTSK.
+Menu → **3D v Lochu** otvorí [loch.js](https://pavel-herich.github.io/loch.js/) s kartou prieskumov. Je to obyčajný odkaz, prehliadač ho preto neblokuje. Ak je Loch už otvorený, prepne sa naň.
+
+- WebTopo po každom meraní uloží do úložiska prehliadača (`webtopo.live`) **všetky prieskumy**. Loch beží na tej istej adrese pavel-herich.github.io, prečíta ich a hneď prekreslí v otvorenom modeli. Funguje to na tom istom telefóne v tom istom Chrome.
+- Každý prieskum sa napojí počiatočnou stanicou:
+  - na **bod modelu** (`25@hlavna`),
+  - alebo na **stanicu iného prieskumu WebTopo** (`12@Prvý deň`), napríklad keď druhý deň pokračuje z konca prvého. Nadväzujúci prieskum sa posunie spolu s prvým.
+- Napojenie sa zadáva pri založení prieskumu alebo vo Vlastnostiach prieskumu. V Lochu sa dá vybrať aj ťuknutím: karta WebTopo surveys → Attach… a ťuknúť na stanicu modelu alebo iného prieskumu.
+- Prieskum otvorený vo WebTopo je v Lochu ružový s názvami staníc, ostatné sú fialové s názvom pri začiatku. Karta ukáže pri každom, kde je napojený, alebo prečo nie je nakreslený.
+- Azimuty Loch otočí ako Therion: deklinácia z WebTopo, ak je zadaná, inak WMM2025 pre miesto a dátum, plus zbiehavosť meridiánov S-JTSK.
 
 ## Práca v jaskyni
 

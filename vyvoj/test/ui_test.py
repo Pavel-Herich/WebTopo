@@ -356,11 +356,14 @@ with sync_playwright() as p:
     page.click('.sheet .x')
 
     live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')") or 'null')
-    check('živý prieskum pre Loch v localStorage', live and live['app'] == 'WebTopo' and live['id'] == page.evaluate('WTapp.survey.id') and len(live['stations']) == len(page.evaluate('[...WTapp.geo.pos.keys()]')), live and len(live['stations']))
+    cur = live and [x for x in live['surveys'] if x['id'] == live['current']]
+    check('všetky prieskumy pre Loch v localStorage, otvorený je current', live and live['app'] == 'WebTopo' and live['v'] == 2 and live['current'] == page.evaluate('WTapp.survey.id') and cur and len(cur[0]['stations']) == len(page.evaluate('[...WTapp.geo.pos.keys()]')), live and [len(x['stations']) for x in live['surveys']])
     page.click('#btnMenu')
-    check('menu: 3D v Lochu', page.locator('.sheet .btn:has-text("3D v Lochu")').count() == 1)
+    lk = page.locator('.sheet a.btn:has-text("3D v Lochu")')
+    check('menu: 3D v Lochu je odkaz (prehliadač ho neblokuje)', lk.count() == 1 and lk.get_attribute('href').endswith('/loch.js/?webtopo=1') and lk.get_attribute('target') == 'loch', lk.count() and lk.get_attribute('href'))
     page.click('.sheet .btn:has-text("Vlastnosti prieskumu")'); page.fill('#pAttach', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
-    check('napojenie na bod modelu sa uloží a pošle Lochu', json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))['attach'] == '25@hlavna')
+    live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))
+    check('napojenie na bod modelu sa uloží a pošle Lochu', [x['attach'] for x in live['surveys'] if x['id'] == live['current']] == ['25@hlavna'])
 
     # --- kalibrácia DistoX2 cez Web Serial (surové dáta z testov SexyTopo) ---
     cal = [list(map(int, l.split(','))) for l in open(f'{ROOT}/test/fixtures/cal_sexytopo_ex1.csv').read().split()]

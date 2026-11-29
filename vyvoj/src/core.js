@@ -502,6 +502,9 @@
   }
   const projXY = (P, proj) => (proj === 'plan' ? [P.x, P.y] : [P.ex, P.z]);
 
+  // Všetky prieskumy pre loch.js naraz (v2): current = otvorený vo WebTopo. Loch každý napojí na svoj bod
+  // modelu alebo na stanicu iného prieskumu WebTopo.
+  const liveBundle = (list, current) => ({ app: 'WebTopo', v: 2, current: current || '', surveys: list });
   // Živý prieskum pre loch.js (rovnaký pôvod pavel-herich.github.io, localStorage 'webtopo.live'):
   // stanice spojené s počiatočnou, súradnice v m od nej (V, S, hore) s magnetickými azimutmi –
   // deklináciu a zbiehavosť meridiánov doplní Loch podľa miesta v modeli; decl = zadaná, inak null.
@@ -1111,7 +1114,7 @@
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
-    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive,
+    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle,
     toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth

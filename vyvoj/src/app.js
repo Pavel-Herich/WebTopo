@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.10';
+  const APP_VERSION = '1.11';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -104,13 +104,19 @@
     publishLive();
     renderAll();
   }
-  // Loch (loch.js na tom istom pôvode) číta aktuálny prieskum z localStorage a zobrazí ho v 3D modeli
-  function publishLive() { try { localStorage.setItem(WT.LIVE_KEY, JSON.stringify(WT.toLive(sv))); } catch (e) { /* plné úložisko */ } }
-  function openLoch() {
-    publishLive();
-    const w = window.open(new URL('../loch.js/?webtopo=1', location.href).href, 'loch');
-    if (!w) toast('Prehliadač nepovolil otvoriť Loch', 'bad');
+  // Loch (loch.js na tom istom pôvode) číta všetky prieskumy z localStorage a zobrazí ich v 3D modeli
+  let liveAll = new Map();
+  function writeLive() { try { localStorage.setItem(WT.LIVE_KEY, JSON.stringify(WT.liveBundle([...liveAll.values()], sv && sv.id))); } catch (e) { /* plné úložisko */ } }
+  function publishLive() { if (!sv) return; liveAll.set(sv.id, WT.toLive(sv)); writeLive(); }
+  async function publishAll() {
+    try {
+      const list = await DB.all();
+      liveAll = new Map(list.map(s => [s.id, WT.toLive(WT.normalizeSurvey(s))]));
+      if (sv) liveAll.set(sv.id, WT.toLive(sv));
+      writeLive();
+    } catch (e) { /* bez úložiska */ }
   }
+  const lochUrl = () => new URL('../loch.js/?webtopo=1', location.href).href;
 
   // ---------------- spätná väzba ----------------
   let actx = null;
@@ -156,6 +162,12 @@
     const m = { el, close: () => close(m) };
     const f = el.querySelector('.sh-f');
     for (const bt of buttons || []) {
+      if (bt.href) {
+        const a = document.createElement('a');
+        a.className = 'btn ' + (bt.cls || ''); a.textContent = bt.label; a.href = bt.href; a.target = bt.target || '_blank';
+        a.onclick = () => { try { if (bt.onClick) bt.onClick(el, m); } catch (e) { /* */ } close(m); };
+        f.append(a); continue;
+      }
       const x = document.createElement('button');
       x.className = 'btn ' + (bt.cls || ''); x.textContent = bt.label;
       x.onclick = async () => { let r; try { r = bt.onClick ? await bt.onClick(el, m) : undefined; } catch (e) { toast(e.message || String(e), 'bad'); r = false; } if (r !== false) close(m); };
@@ -1449,7 +1461,7 @@
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
       '<label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
-      '<label>Napojenie v Lochu: bod modelu, kde je počiatočná stanica <small>(napr. 25@hlavna; dá sa vybrať aj ťuknutím v Lochu)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
+      '<label>Napojenie v Lochu: kde je počiatočná stanica <small>(bod modelu 25@hlavna alebo stanica iného prieskumu 12@Názov prieskumu; dá sa vybrať aj ťuknutím v Lochu)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
       '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>' +
       '<details' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary><div class="grid2">' +
       '<label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label><label>X<input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
@@ -1489,12 +1501,12 @@
       if (a === 'del') {
         const s = list.find(x => x.id === id);
         if (!(await confirmBox('Natrvalo vymazať prieskum „' + s.name + '“? (Najprv si urob export.)', 'Vymazať'))) return;
-        await DB.del(id);
+        await DB.del(id); liveAll.delete(id);
         if (id === sv.id) {
           const rest = list.filter(x => x.id !== id);
           await openSurvey(rest[0] || WT.newSurvey('Prieskum ' + WT.isoDate(Date.now())), !rest[0]);
         }
-        close(m); surveysDialog();
+        writeLive(); close(m); surveysDialog();
       } else {
         const s = await DB.get(id); close(m); await openSurvey(s);
       }
@@ -1502,13 +1514,14 @@
   }
   function newSurveyDialog() {
     modal('Nový prieskum', '<label>Názov<input id="nName" autofocus value="Prieskum ' + WT.isoDate(Date.now()) + '"></label>' +
-      '<label>Prvá stanica<input id="nSt" autocapitalize="off" value="1"></label>', [
+      '<label>Prvá stanica<input id="nSt" autocapitalize="off" value="1"></label>' +
+      '<label>Napojenie v Lochu <small>(nepovinné): bod modelu (25@hlavna) alebo stanica iného prieskumu (12@Názov prieskumu)</small><input id="nAttach" autocapitalize="off" spellcheck="false"></label>', [
       { label: 'Zrušiť' },
       { label: 'Vytvoriť', cls: 'pri', onClick: async el => {
         const st = el.querySelector('#nSt').value.trim() || '1';
         if (!validName(st)) throw new Error('Neplatný názov stanice');
         const s = WT.newSurvey(el.querySelector('#nName').value.trim() || 'Prieskum');
-        WT.setCurrent(s, st);
+        WT.setCurrent(s, st); s.start = st; s.attach = el.querySelector('#nAttach').value.trim();
         await openSurvey(s, true);
       } }
     ]);
@@ -1621,7 +1634,7 @@
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
-      '<p><b>Loch.</b> Menu → 3D v Lochu: polygón sa po každom meraní ukáže v 3D modeli napojený na bod modelu (Vlastnosti prieskumu alebo ťuknutím v Lochu).</p>' +
+      '<p><b>Loch.</b> Menu → 3D v Lochu: všetky prieskumy sa po každom meraní ukážu v 3D modeli, každý napojený na bod modelu alebo na stanicu iného prieskumu (pri založení, vo Vlastnostiach prieskumu alebo ťuknutím v Lochu).</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom meraní; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }
@@ -1642,7 +1655,7 @@
       { label: 'Prístroj…', onClick: () => { deviceDialog(); } },
       { label: 'Kalibrácia DistoX…', onClick: () => { calDialog(); } },
       { label: 'Export…', cls: 'pri', onClick: () => { exportDialog(); } },
-      { label: '3D v Lochu (napojené na model)', onClick: () => { openLoch(); } },
+      { label: '3D v Lochu (napojené na model)', href: lochUrl(), target: 'loch', onClick: () => { publishLive(); } },
       { label: 'Import (PocketTopo .txt / .json)…', onClick: () => { importFile(); } },
       { label: 'Nastavenia…', onClick: () => { settingsDialog(); } },
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },
@@ -1785,6 +1798,7 @@
     const isNew = !s;
     if (!s) s = WT.newSurvey('Prieskum ' + WT.isoDate(Date.now()));
     await openSurvey(s, isNew);
+    publishAll();
     if (S.devOK && DEV_TYPES[S.devType] && DEV_TYPES[S.devType].api !== 'none') {
       dev = makeDev(S.devType);
       dev.connect(false).then(renderDev).catch(() => { dev = null; renderDev(); });
