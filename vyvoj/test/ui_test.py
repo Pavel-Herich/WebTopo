@@ -46,8 +46,8 @@ MOCK = r"""
   class Chr extends EventTarget {
     constructor(uuid, props) { super(); this.uuid = uuid; this.properties = props; this.writes = []; }
     async startNotifications() { return this; }
-    async writeValueWithResponse(d) { this.writes.push(Array.from(new Uint8Array(d.buffer || d))); }
-    async writeValueWithoutResponse(d) { this.writes.push(Array.from(new Uint8Array(d.buffer || d))); }
+    async writeValueWithResponse(d) { const a = Array.from(new Uint8Array(d.buffer || d)); this.writes.push(a); if (this.onWrite) this.onWrite(a); }
+    async writeValueWithoutResponse(d) { const a = Array.from(new Uint8Array(d.buffer || d)); this.writes.push(a); if (this.onWrite) this.onWrite(a); }
     notify(bytes) { const u = new Uint8Array(bytes); this.value = new DataView(u.buffer); this.dispatchEvent(new Event('characteristicvaluechanged')); }
   }
   const mk = (svcs) => ({ connected: false, async connect() { this.connected = true; return { async getPrimaryService(u) { if (!svcs[u]) throw new DOMException('no', 'NotFoundError'); return { uuid: u, async getCharacteristic(c) { return svcs[u][c]; }, async getCharacteristics() { return Object.values(svcs[u]); } }; } }; }, disconnect() { this.connected = false; } });
@@ -55,6 +55,17 @@ MOCK = r"""
   window.__ble = {
     rx: new Chr('6e400002-b5a3-f393-e0a9-e50e24dcca9e', { write: true }),
     tx: new Chr('6e400003-b5a3-f393-e0a9-e50e24dcca9e', { notify: true })
+  };
+  // pamäť DistoX BLE podľa TopoDroidu: rámec "data:" dĺžka obsah CRLF; 0x3d čítanie, 0x3e zápis, odpoveď s adresou a dĺžkou
+  window.__xmem = { 0xe000: 2, 0xe001: 6, 0xe002: 1, 0xe003: 0, 0xc044: 0, 0xc045: 0, 0xc046: 0, 0xc047: 0 };
+  for (let k = 0; k < 52; k++) window.__xmem[0x8010 + k] = (100 + k) & 0xff;
+  window.__ble.rx.onWrite = a => {
+    if (String.fromCharCode(...a.slice(0, 5)) !== 'data:') return;
+    const m = a.slice(6, 6 + a[5]), mem = window.__xmem, ad = m[1] | (m[2] << 8);
+    if (m.length === 1 && m[0] === 0x31) mem[0xc044] |= 0x20;
+    if (m.length === 1 && m[0] === 0x30) mem[0xc044] &= ~0x20;
+    if (m[0] === 0x3d) { const d = []; for (let k = 0; k < m[3]; k++) d.push(mem[ad + k] || 0); setTimeout(() => window.__ble.tx.notify([0x3d, m[1], m[2], m[3]].concat(d)), 5); }
+    if (m[0] === 0x3e) { for (let k = 0; k < m[3]; k++) mem[ad + k] = m[4 + k]; setTimeout(() => window.__ble.tx.notify([0x3e, m[1], m[2], m[3]].concat(m.slice(4, 4 + m[3]))), 5); }
   };
   window.__bleDev = Object.assign(new EventTarget(), { name: 'DistoXBLE-1234', id: 'ble-1' });
   window.__bleDev.gatt = mk({ [NUS]: { '6e400002-b5a3-f393-e0a9-e50e24dcca9e': window.__ble.rx, '6e400003-b5a3-f393-e0a9-e50e24dcca9e': window.__ble.tx } });
@@ -419,6 +430,45 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     n1, legs1 = len(page.evaluate('__ble.rx.writes')), page.evaluate('WTapp.survey.shots.filter(x => x.to).length')
     check('BLE: znovupripojenie bez zdvojených odberov', n1 - n0 == 3 and legs1 == legs0 + 1, (n1 - n0, legs1 - legs0))
+
+    # --- kalibrácia cez DistoX BLE (surové dáta 2 z testov SexyTopo) ---
+    cal2 = [list(map(int, l.split(','))) for l in open(f'{ROOT}/test/fixtures/cal_sexytopo_ex2.csv').read().split()]
+    ref2 = json.load(open(f'{ROOT}/test/fixtures/cal_sexytopo_ex2.ref.json'))
+    xmem = lambda a, n: page.evaluate(f'Array.from({{ length: {n} }}, (_, k) => __xmem[{a} + k] || 0)')
+    page.click('#btnMenu'); page.click('.sheet .btn:has-text("Kalibrácia DistoX")')
+    page.wait_for_function("/firmvér 2\\.6\\.1 · kalibračný režim VYP/.test(document.querySelector('#cState').textContent)", timeout=6000)
+    check('DistoX BLE kalibrácia: firmvér a stav z pamäte (0xE000, 0xC044)', True, page.inner_text('#cState'))
+    w0 = len(page.evaluate('__ble.rx.writes'))
+    page.click('#cOn')
+    page.wait_for_function("/režim ZAP/.test(document.querySelector('#cState').textContent)", timeout=4000)
+    check('DistoX BLE: CAL zap (0x31 v rámci data:) a stav prečítaný', [0x64, 0x61, 0x74, 0x61, 0x3a, 1, 0x31, 0x0d, 0x0a] in page.evaluate('__ble.rx.writes')[w0:])
+    n_before, w1 = page.evaluate('WTapp.cals[0].done ? 0 : WTapp.cals[0].readings.length'), len(page.evaluate('__ble.rx.writes'))
+    seq = 0
+    for k, r in enumerate(cal2):
+        s16 = lambda v: [v & 0xff, (v >> 8) & 0xff]
+        nt = [0x02, (0x80 if seq else 0) | 2] + s16(r[0]) + s16(r[1]) + s16(r[2]) + [k & 0xff, (0x80 if seq else 0) | 3] + s16(r[3]) + s16(r[4]) + s16(r[5]) + [k & 0xff]
+        page.evaluate(f'__ble.tx.notify({json.dumps(nt)})')
+        if k == 9: page.evaluate(f'__ble.tx.notify({json.dumps(nt)})')  # opakovaná notifikácia
+        seq ^= 1
+        page.wait_for_timeout(10)
+    page.wait_for_timeout(300)
+    rs2 = page.evaluate('WTapp.cals[0].readings.map(r => [r.gx, r.gy, r.gz, r.mx, r.my, r.mz])')
+    acks = [w for w in page.evaluate('__ble.rx.writes')[w1:] if len(w) == 9 and w[6] in (0x55, 0xd5)]
+    check('DistoX BLE: 56 meraní G+M, opakovanie ignorované, každé potvrdené', rs2 == cal2 and len(acks) == 57 and [a[6] for a in acks[:3]] == [0x55, 0xd5, 0x55], (len(rs2), len(acks)))
+    page.uncheck('#cNL'); page.click('.sheet .btn:has-text("Vypočítať")'); page.wait_for_timeout(200)
+    r2 = page.evaluate('WTapp.cals[0].res')
+    check('DistoX BLE: koeficienty ako pôvodný kód (dáta 2, lineárna)', r2['coeff'] == ref2['linear']['coeff'] and abs(r2['delta'] - ref2['linear']['delta']) < 1e-4, r2['delta'])
+    old2, w2 = xmem(0x8010, 52), len(page.evaluate('__ble.rx.writes'))
+    page.click('.sheet .btn.pri:has-text("Zapísať do DistoX")'); page.click('.modal:last-child .btn.bad:has-text("Zapísať")')
+    page.wait_for_function("WTapp.cals[0].written", timeout=10000)
+    pl = [w[6:6 + w[5]] for w in page.evaluate('__ble.rx.writes')[w2:] if w[:5] == [0x64, 0x61, 0x74, 0x61, 0x3a]]
+    check('DistoX BLE: CAL vyp, záloha 0x3d 52 B, zápis 0x3e 52 B naraz, kontrola', pl[0] == [0x30] and [0x3d, 0x10, 0x80, 52] in pl and sum(1 for x in pl if x[:4] == [0x3e, 0x10, 0x80, 52]) == 1 and xmem(0x8010, 52) == ref2['linear']['coeff'], [x[:4] for x in pl])
+    check('DistoX BLE: pôvodné koeficienty uložené', page.evaluate('WTapp.cals[0].backup') == old2)
+    page.click('#cUndo'); page.click('.modal:last-child .btn.bad:has-text("Vrátiť")')
+    page.wait_for_function("WTapp.cals[0].restored", timeout=10000)
+    check('DistoX BLE: vrátenie pôvodných koeficientov', xmem(0x8010, 52) == old2)
+    page.screenshot(path=f'{OUT}/18_kalibracia_ble.png')
+    page.click('.sheet .x')
 
     # --- import PocketTopo .txt ---
     page.click('#btnMenu')

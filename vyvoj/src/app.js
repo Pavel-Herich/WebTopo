@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.9';
+  const APP_VERSION = '1.10';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -301,6 +301,8 @@
       if (c === 'calibOn' || c === 'calibOff') this.cal = c === 'calibOn';
       return true;
     }
+    canCal() { return true; }
+    async readFw() { const d = await this.memRead(0xe000); return [d[0], d[1]]; }
     // pamäť DistoX: požiadavky po jednej, odpoveď 0x38 s rovnakou adresou, 3 pokusy
     onReply(rep) { const p = this.pend; if (p && rep && rep.addr === p.addr) { this.pend = null; clearTimeout(p.t); p.res(rep.data); } }
     memReq(cmd, addr) {
@@ -430,12 +432,52 @@
     }
     isDup(v) { const d = !!this.last && this.last.length === v.length && this.last.every((x, k) => x === v[k]); this.last = v; return d; }
     onDistoXBle(v) {
+      const rep = WT.xbleReply(v);
+      if (rep) { this.log('← ' + WT.hex(v)); this.onReply(rep); return; } // odpoveď pamäte, bez potvrdenia
       const r = WT.decodeDistoXBle(v), dup = this.isDup(v);
       this.log('← ' + WT.hex(v) + (dup ? ' (opakovanie)' : ''));
       if (r.kind === 'other') return;
       this.write(this.wr, WT.distoxBleFrame([r.ack]));
       if (r.kind === 'shot' && !dup && r.msg.type === 'shot') this.emit(r.msg);
+      else if (r.kind === 'calib' && !dup && r.cal) { this.cal = true; calReading(this, r.cal); }
     }
+    // kalibrácia cez DistoX BLE: pamäť príkazmi 0x3d / 0x3e (ako TopoDroid), koeficienty naraz 52 bajtov
+    canCal() { return this.proto === 'distoxble'; }
+    onReply(rep) { const p = this.pend; if (p && rep.cmd === p.cmd && rep.addr === p.addr) { this.pend = null; clearTimeout(p.t); p.res(rep.data); } }
+    memReq(cmd, addr, wait) {
+      const once = () => new Promise((res, rej) => {
+        if (this.state !== 'on' || !this.wr) { rej(new Error('Prístroj nie je pripojený')); return; }
+        const p = { cmd: cmd[0], addr, res, t: setTimeout(() => { if (this.pend === p) this.pend = null; rej(new Error('DistoX BLE neodpovedá (0x' + addr.toString(16) + ')')); }, wait) };
+        this.pend = p;
+        this.log('→ ' + WT.hex(cmd));
+        this.write(this.wr, WT.distoxBleFrame(cmd));
+      });
+      const go = async () => { let err; for (let k = 0; k < 2; k++) { try { return await once(); } catch (e) { err = e; } } throw err; };
+      const q = (this.mq || Promise.resolve()).then(go, go);
+      this.mq = q.catch(() => {});
+      return q;
+    }
+    async memRead(addr, len) {
+      const d = await this.memReq(WT.xbleReadCmd(addr, len || 4), addr, 2000);
+      if (d.length !== (len || 4)) throw new Error('DistoX BLE vrátil ' + d.length + ' bajtov namiesto ' + (len || 4));
+      return d;
+    }
+    async memWrite(addr, data) {
+      const d = await this.memReq(WT.xbleWriteCmd(addr, data), addr, 5000);
+      if (d.length !== data.length || !Array.from(data).every((v, k) => v === d[k])) throw new Error('DistoX BLE zápis nepotvrdil (0x' + addr.toString(16) + ')');
+      return d;
+    }
+    // 52 bajtov naraz ako TopoDroid; ak by sa nezmestili (MTU), po 4 bajtoch
+    async readCoeff() {
+      try { return Array.from(await this.memRead(WT.CAL.ADDR, WT.CAL.N_COEFF)); }
+      catch (e) { this.log('Čítanie 52 B zlyhalo (' + e.message + '), skúšam po 4 B'); const out = []; for (let k = 0; k < WT.CAL.N_COEFF; k += 4) out.push(...await this.memRead(WT.CAL.ADDR + k, 4)); return out; }
+    }
+    async writeCoeff(bytes) {
+      try { await this.memWrite(WT.CAL.ADDR, Uint8Array.from(bytes)); }
+      catch (e) { this.log('Zápis 52 B zlyhal (' + e.message + '), skúšam po 4 B'); for (let k = 0; k < WT.CAL.N_COEFF; k += 4) await this.memWrite(WT.CAL.ADDR + k, Uint8Array.from(bytes.slice(k, k + 4))); }
+    }
+    async readFw() { const d = await this.memRead(WT.XBLE.FW, 4); return [d[0], d[1], d[2]]; }
+    async readCalMode() { const d = await this.memRead(WT.XBLE.STATUS, 4); this.cal = !!(d[0] & WT.XBLE.CALIB_BIT); return this.cal; }
     onSap5(v) {
       for (const r of this.stream.push(v)) {
         this.log('← ' + WT.hex(r.p) + ' ' + r.msg.type + (r.dup ? ' (opakovanie)' : ''));
@@ -466,6 +508,7 @@
       if (b == null) return false;
       await this.write(this.wr, this.proto === 'distoxble' ? WT.distoxBleFrame([b]) : [b]);
       this.log('→ ' + c);
+      if (c === 'calibOn' || c === 'calibOff') this.cal = c === 'calibOn';
       return true;
     }
     onDisc() {
@@ -494,6 +537,8 @@
       if (c === 'shot') setTimeout(() => { if (this.cal) calReading(this, this.sim.calReading()); else this.emit(this.sim.next()); }, 200);
       return true;
     }
+    canCal() { return true; }
+    async readFw() { const d = await this.memRead(0xe000); return [d[0], d[1]]; }
     memRead(addr) { return new Promise(r => setTimeout(() => r(Uint8Array.from(this.sim.memRead(addr))), 15)); }
     memWrite(addr, d) { return new Promise(r => setTimeout(() => r(this.sim.memWrite(addr, d)), 15)); }
     auto(on) { clearInterval(this.ti); if (on) this.ti = setInterval(() => this.command('shot'), 1500); }
@@ -547,14 +592,16 @@
     beep([660]); vib(30);
     if (calUI) calUI.render(); else toast('Kalibračné meranie ' + c.readings.length + ' / 56');
   }
-  const calCan = () => !!(dev && dev.state === 'on' && dev.memRead);
+  const calCan = () => !!(dev && dev.state === 'on' && dev.canCal && dev.canCal());
   async function calReadCoeff() {
+    if (dev.readCoeff) return dev.readCoeff();
     const out = [];
     for (let k = 0; k < WT.CAL.N_COEFF; k += 4) out.push(...await dev.memRead(WT.CAL.ADDR + k));
     return out;
   }
   async function calWriteCoeff(bytes) {
-    for (let k = 0; k < WT.CAL.N_COEFF; k += 4) await dev.memWrite(WT.CAL.ADDR + k, bytes.slice(k, k + 4));
+    if (dev.writeCoeff) await dev.writeCoeff(bytes);
+    else for (let k = 0; k < WT.CAL.N_COEFF; k += 4) await dev.memWrite(WT.CAL.ADDR + k, bytes.slice(k, k + 4));
     const back = await calReadCoeff();
     if (!back.every((v, k) => v === bytes[k])) throw new Error('Kontrolné čítanie koeficientov nesedí – zapíš znova');
   }
@@ -613,8 +660,8 @@
       const s = q('#cState');
       if (txt) { s.textContent = txt; return; }
       if (!dev || dev.state !== 'on') s.textContent = 'Prístroj nie je pripojený – merania prídu po pripojení.';
-      else if (!dev.memRead) s.textContent = dev.name + ': kalibrácia funguje cez DistoX2 / DistoX (klasický Bluetooth) alebo simulátor, DistoX BLE zatiaľ nie.';
-      else s.textContent = dev.name + (dev.fw ? ' · firmvér ' + dev.fw[0] + '.' + dev.fw[1] : '') + ' · kalibračný režim ' + (dev.cal ? 'ZAP (na displeji CAL)' : 'VYP');
+      else if (!calCan()) s.textContent = dev.name + ': kalibrácia funguje s DistoX2 / DistoX, DistoX BLE a simulátorom, s týmto prístrojom nie.';
+      else s.textContent = dev.name + (dev.fw ? ' · firmvér ' + dev.fw.join('.') : '') + ' · kalibračný režim ' + (dev.cal ? 'ZAP (na displeji CAL)' : 'VYP');
     }
     function render() {
       const cc = viewCal(), r = cc.res, n = cc.readings.length;
@@ -653,8 +700,10 @@
       catch (e) { toast('Zápis zlyhal: ' + (e.message || e), 'bad'); }
       render();
     }
-    q('#cOn').onclick = async () => { if (!dev || !(await dev.command('calibOn'))) toast('Prístroj nie je pripojený'); render(); };
-    q('#cOff').onclick = async () => { if (!dev || !(await dev.command('calibOff'))) toast('Prístroj nie je pripojený'); render(); };
+    // DistoX BLE vie povedať skutočný stav (0xC044); TopoDroid po príkaze čaká 0,7 s
+    const calState = () => { if (calCan() && dev.readCalMode) setTimeout(() => dev.readCalMode().then(render, () => {}), 700); };
+    q('#cOn').onclick = async () => { if (!dev || !(await dev.command('calibOn'))) toast('Prístroj nie je pripojený'); render(); calState(); };
+    q('#cOff').onclick = async () => { if (!dev || !(await dev.command('calibOff'))) toast('Prístroj nie je pripojený'); render(); calState(); };
     q('#cShot').onclick = () => doShot();
     q('#cNew').onclick = async () => {
       const cc = viewCal();
@@ -664,7 +713,7 @@
     };
     calUI = { render };
     render();
-    if (calCan() && !dev.fw) dev.memRead(0xe000).then(fw => { dev.fw = Array.from(fw); if (S.calNL == null) q('#cNL').checked = WT.fwNonLinear(dev.fw); render(); }).catch(() => {});
+    if (calCan() && !dev.fw) dev.readFw().then(fw => { dev.fw = fw; if (S.calNL == null && dev.proto !== 'distoxble') q('#cNL').checked = WT.fwNonLinear(fw); render(); }).catch(() => {}).then(() => { if (calCan() && dev.readCalMode) return dev.readCalMode().then(render); }).catch(() => {});
   }
 
   // ============================== merania ==============================

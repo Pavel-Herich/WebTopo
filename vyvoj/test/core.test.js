@@ -391,4 +391,16 @@ ok('Kalibrácia: koeficienty ↔ bajty, pakety a príkazy pamäte', () => {
   assert.deepStrictEqual(out.map(x => [x.msg.type, x.ack]), [['calib', 0xd5], ['reply', null]], 'kalibračný paket sa potvrdí, odpoveď pamäte nie');
 });
 
+ok('Kalibrácia cez DistoX BLE: notifikácia G+M, pamäť 0x3d / 0x3e', () => {
+  const v = [0x02, 0x82, 0x01, 0x31, 0xff, 0xff, 0x00, 0x80, 7, 0x83, 0x10, 0x00, 0x20, 0x00, 0xf0, 0xff, 7];
+  const r = WT.decodeDistoXBle(v);
+  assert.strictEqual(r.kind, 'calib'); assert.strictEqual(r.ack, 0xd5, 'potvrdenie podľa prvého paketu');
+  assert.deepStrictEqual(r.cal, { gx: 0x3101, gy: -1, gz: -32768, mx: 16, my: 32, mz: -16 });
+  assert.strictEqual(WT.decodeDistoXBle([0x02, 0x83, 0, 0, 0, 0, 0, 0, 0, 0x82, 0, 0, 0, 0, 0, 0, 0]).cal, undefined, 'najprv G, potom M');
+  assert.deepStrictEqual(Array.from(WT.xbleReadCmd(0x8010, 52)), [0x3d, 0x10, 0x80, 52]);
+  assert.deepStrictEqual(Array.from(WT.xbleWriteCmd(0x8010, [1, 2, 3])), [0x3e, 0x10, 0x80, 3, 1, 2, 3]);
+  assert.deepStrictEqual(WT.xbleReply([0x3d, 0x00, 0xe0, 4, 2, 6, 1, 0]), { cmd: 0x3d, addr: 0xe000, data: Uint8Array.of(2, 6, 1, 0) });
+  assert.strictEqual(WT.xbleReply([0x02, 0, 0, 0]), null);
+  assert.deepStrictEqual([WT.XBLE.STATUS, WT.XBLE.CALIB_BIT, WT.XBLE.FW], [0xc044, 0x20, 0xe000]);
+});
 console.log('\n' + n + ' testov prešlo');

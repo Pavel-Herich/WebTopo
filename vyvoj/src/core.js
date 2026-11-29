@@ -88,13 +88,27 @@
     out.set([0x0d, 0x0a], 6 + bytes.length);
     return out;
   }
-  // Notifikácia DistoX BLE: [0x01 | 0x02][8 B paket][8 B vektor]
+  // Notifikácia DistoX BLE (17 B): [0x01][8 B meranie][8 B vektor] alebo kalibrácia [0x02][8 B paket G][8 B paket M].
+  // Potvrdenie jedno, podľa prvého paketu (TopoDroid DistoXBLEProtocol).
   function decodeDistoXBle(v) {
     if (v.length >= 9 && (v[0] === 0x01 || v[0] === 0x02)) {
-      const p = v.slice(1, 9);
-      return { kind: v[0] === 0x01 ? 'shot' : 'calib', p, msg: decodeDistoX(p), ack: distoxAck(p[0]) };
+      const p = v.slice(1, 9), out = { kind: v[0] === 0x01 ? 'shot' : 'calib', p, msg: decodeDistoX(p), ack: distoxAck(p[0]) };
+      if (out.kind === 'calib' && v.length >= 17) {
+        const g = decodeCalPacket(p), m = decodeCalPacket(v.slice(9, 17));
+        if (g && m && g.kind === 'G' && m.kind === 'M') out.cal = { gx: g.x, gy: g.y, gz: g.z, mx: m.x, my: m.y, mz: m.z };
+      }
+      return out;
     }
     return { kind: 'other' };
+  }
+  // Pamäť DistoX BLE (TopoDroid DistoXBLEComm): čítanie 0x3d adresa dĺžka, zápis 0x3e adresa dĺžka bajty (dĺžka 0–124),
+  // odpoveď [0x3d|0x3e][adresa][dĺžka][bajty]. Stav na 0xC044, bit 0x20 = kalibračný režim; firmvér na 0xE000.
+  const XBLE = { STATUS: 0xc044, CALIB_BIT: 0x20, FW: 0xe000 };
+  const xbleReadCmd = (addr, len) => Uint8Array.of(0x3d, addr & 0xff, (addr >> 8) & 0xff, len);
+  const xbleWriteCmd = (addr, d) => Uint8Array.from([0x3e, addr & 0xff, (addr >> 8) & 0xff, d.length].concat(Array.from(d)));
+  function xbleReply(v) {
+    if (v.length < 4 || (v[0] !== 0x3d && v[0] !== 0x3e)) return null;
+    return { cmd: v[0], addr: v[1] | (v[2] << 8), data: Uint8Array.from(v.slice(4, 4 + v[3])) };
   }
   // SAP6 / DiscoX (caveble): [seq u8][azimut f32][sklon f32][roll f32][dĺžka f32], little-endian; ACK = 0x55 + seq
   function decodeSap6(v) {
@@ -1093,7 +1107,7 @@
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
     norm360, uid, isoDate, fmt, fmtAz, hex,
-    distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
+    distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,

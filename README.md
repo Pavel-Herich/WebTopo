@@ -33,13 +33,14 @@ Webová aplikácia (PWA) v štýle PocketTopo pre Android. Priamo cez Bluetooth 
 
 ## Kalibrácia DistoX
 
-Menu → **Kalibrácia DistoX…** (alebo Prístroj → Kalibrácia…). Funguje s DistoX2 / DistoX cez klasický Bluetooth (Web Serial) a so simulátorom. DistoX BLE zatiaľ nie.
+Menu → **Kalibrácia DistoX…** (alebo Prístroj → Kalibrácia…). Funguje s DistoX2 / DistoX cez klasický Bluetooth (Web Serial), s DistoX BLE (Web Bluetooth) a so simulátorom.
 
 - **Zapnúť CAL** pošle príkaz 0x31 a na displeji DistoX sa objaví CAL. Každé kalibračné meranie (surové hodnoty akcelerometra G a magnetometra M) sa hneď uloží v telefóne. Okno ukazuje, ktorý smer a natočenie ide ďalej.
 - 56 meraní podľa návodu DistoX: 14 smerov, každý 4× (displej hore, vpravo, dole, vľavo). Prvé 4 smery presne vodorovne na ten istý bod, potom zvislo hore, zvislo dole a 8 rohov kocky. Mimo budov a kovov, po každej výmene batérie znova.
 - **Vypočítať:** algoritmus Beata Heeba, lineárny alebo nelineárny (DistoX2 s firmvérom 2.3+; firmvér appka prečíta). Ukáže kvalitu (má byť pod 0,5), odchýlku každého merania od jeho sady a pokrytie smerov. Ťuknutie na riadok meranie vypne alebo zapne.
 - **Zapísať do DistoX:** vypne CAL, prečíta a uloží pôvodné koeficienty, zapíše 52 bajtov od adresy 0x8010 a overí ich spätným čítaním. **Vrátiť pôvodné koeficienty** ich zapíše späť (aj pri predchádzajúcich kalibráciách).
 - **Export CSV:** surové merania (gx, gy, gz, mx, my, mz).
+- **DistoX BLE** podľa TopoDroidu (DistoXBLEComm, DistoXBLEProtocol): príkazy v rámci `data:` dĺžka … CRLF, kalibračné meranie príde v jednej notifikácii `0x02` + paket G + paket M a potvrdí sa raz. Pamäť sa číta príkazom `0x3d` a zapisuje `0x3e`: firmvér na 0xE000, stav na 0xC044 (bit 0x20 = CAL, appka ho po zapnutí a vypnutí prečíta), koeficienty 52 bajtov naraz od 0x8010. Ak by 52 bajtov neprešlo (malé MTU), appka skúsi po 4 bajtoch. Nelineárnu kalibráciu pri DistoX BLE appka sama nezapína.
 
 Algoritmus je prepis CalibAlgorithm.java zo SexyTopo do JavaScriptu (preklad Heebovho C# kódu z PocketTopo, GPL-3.0). Kódovanie koeficientov sa zhoduje s TopoDroidom a SexyTopom, protokol (0x31/0x30, pakety 0x02/0x03, pamäť 0x38/0x39) so SexyTopom, TopoDroidom a malc0/distox. Overenie: na surových dátach z testov SexyTopo dáva prepis tie isté lineárne koeficienty bajt po bajte a rovnaký počet iterácií ako pôvodný Java kód. Nelineárne koeficienty sa líšia najviac o 1 v poslednom mieste (Java počíta vo float). Kvalita 0,603272 / 0,577586 je zhodná s hodnotami z PocketTopo, ktoré uvádza test SexyTopo. Simulovaný prístroj so známou chybou senzorov sa skalibruje na 0,15°. So skutočným DistoX to zatiaľ odskúšané nebolo – pred prvým zápisom si urob Export CSV a skontroluj výsledok meraním toho istého bodu pri 4 natočeniach.
 
@@ -86,8 +87,8 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/core.js`: protokoly, merania, geometria, exporty a importy (bez UI, testovateľné v Node).
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
-- `test/core.test.js` (`node test/core.test.js`): 33 testov jadra. Pakety DistoX, SAP6 a BRIC, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), živý prieskum pre Loch.
-- `test/ui_test.py`: 89 testov rozhrania v Chrome s falošným DistoX2 (aj jeho pamäťou pre kalibráciu) a DistoX BLE (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/core.test.js` (`node test/core.test.js`): 34 testov jadra. Pakety DistoX, SAP6 a BRIC, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), živý prieskum pre Loch.
+- `test/ui_test.py`: 96 testov rozhrania v Chrome s falošným DistoX2 a DistoX BLE, obidva aj s pamäťou pre kalibráciu (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 
