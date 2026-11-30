@@ -348,6 +348,43 @@ ok('Denivelácia a GPS počiatočnej stanice', () => {
   assert(!/^\s*fix /m.test(th) && !/^\s*cs /m.test(th), 'fix a cs len ako poznámka');
 });
 
+// paket Cavway X1 podľa CavwayData (TopoDroid): dĺžka v mm (3 bajty), uhly v 1/65536 kruhu
+function cavwayPacket(d, a, i, roll, time, flags) {
+  const v = new Array(64).fill(0), mm = Math.round(d * 1000), u = x => Math.round((((x % 360) + 360) % 360) * 65536 / 360) & 0xffff;
+  const s = x => (Math.round(x * 65536 / 360) + 65536) & 0xffff;
+  v[0] = 1; v[1] = flags == null ? 0xff : flags; v[2] = (mm >> 16) & 0xff; v[3] = mm & 0xff; v[4] = (mm >> 8) & 0xff;
+  [[5, u(a)], [7, s(i)], [9, u(roll)]].forEach(([k, x]) => { v[k] = x & 0xff; v[k + 1] = x >> 8; });
+  [17, 18, 19, 20].forEach((k, j) => { v[k] = (time >>> (8 * j)) & 0xff; });
+  v[45] = 0xff;
+  return v;
+}
+ok('Cavway X1: 64-bajtový paket, potvrdenie, sken a chyba', () => {
+  const r = WT.decodeCavway(cavwayPacket(123.456, 123.45, -12.5, 270, 1764528000, 0xfe));
+  assert.strictEqual(r.kind, 'shot');
+  near(r.d, 123.456, 1e-9); near(r.a, 123.45, 0.006); near(r.i, -12.5, 0.006); near(r.roll, 270, 0.006);
+  assert.strictEqual(r.t, 1764528000);
+  assert.strictEqual(r.ack, 0xff);
+  assert.strictEqual(r.scan, 0); assert.strictEqual(r.error, false);
+  assert.strictEqual(WT.decodeCavway(cavwayPacket(1, 0, 0, 0, 0, 0x1e)).scan, 3, 'začiatok skenu');
+  assert.strictEqual(WT.decodeCavway(cavwayPacket(1, 0, 0, 0, 0, 0x3e)).scan, 2, 'pokračovanie skenu');
+  const e = cavwayPacket(1, 0, 0, 0, 0); e[45] = 0x7f;
+  assert.strictEqual(WT.decodeCavway(e).error, true);
+  const c = cavwayPacket(1, 0, 0, 0, 0); c[0] = 2;
+  assert.strictEqual(WT.decodeCavway(c).kind, 'calib');
+  assert.strictEqual(WT.decodeCavway(cavwayPacket(1, 0, 0, 0, 0).slice(0, 17)), null, 'iná dĺžka');
+  const rep = cavwayPacket(1, 0, 0, 0, 0); rep[0] = 0x3d;
+  assert.strictEqual(WT.decodeCavway(rep), null, 'odpoveď pamäte nie je zámer');
+  near(WT.decodeCavway(cavwayPacket(0.5, 359.99, 89.9, 0, 0)).i, 89.9, 0.006);
+});
+
+ok('sken profilu: zámery sa nespájajú do ťahu', () => {
+  const s = WT.newSurvey('T');
+  for (let k = 0; k < 3; k++) assert.strictEqual(WT.addMeasurement(s, { d: 2, a: 10, i: 0, scan: true }).kind, 'splay');
+  assert.ok(s.shots.every(x => x.scan && !x.to));
+  for (let k = 0; k < 3; k++) WT.addMeasurement(s, { d: 5, a: 90, i: 0 });
+  assert.strictEqual(s.shots.filter(x => x.to).length, 1);
+});
+
 // ---------------- kalibrácia DistoX ----------------
 // Surové kalibračné dáta z testov SexyTopo (CalibrationCalculatorTest.java). Referenčné výsledky dal
 // pôvodný Java kód SexyTopo (CalibAlgorithm.java, preklad Heebovho C# z PocketTopo) na týchto dátach;

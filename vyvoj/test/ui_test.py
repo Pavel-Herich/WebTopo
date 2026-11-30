@@ -155,6 +155,14 @@ with sync_playwright() as p:
     page.wait_for_function("WTapp.dev.state === 'on'", timeout=15000)
     check('znovu pripojené po výpadku', page.evaluate('__port.opens') >= 2, page.evaluate('__port.opens'))
     check('po výpadku sa nepýta výber prístroja', page.evaluate('__req') == 1, page.evaluate('__req'))
+    # appka na pozadí: žiadne pokusy o spojenie (každý môže v Androide vyvolať žiadosť o PIN), po návrate hneď
+    page.evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'))")
+    o0 = page.evaluate('__port.opens'); page.evaluate('__port.drop()')
+    page.wait_for_function("WTapp.dev.state === 'wait'", timeout=3000); page.wait_for_timeout(5000)
+    check('na pozadí sa k DistoX nepripája', page.evaluate('__port.opens') == o0 and page.evaluate('WTapp.dev.waitVis') is True, page.evaluate('__port.opens') - o0)
+    page.evaluate("delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("WTapp.dev.state === 'on'", timeout=3000)
+    check('po návrate do popredia sa hneď pripojí', page.evaluate('__port.opens') == o0 + 1, page.evaluate('__port.opens') - o0)
     for k in range(3):
         page.evaluate(f'__port.push({json.dumps(page.evaluate(f"__pkt(2.5, 120, 5, {k % 2})"))})')
         page.wait_for_timeout(60)
@@ -587,6 +595,31 @@ with sync_playwright() as p:
     check('Vlastnosti merania ukazujú GPS', '±6 m' in page.inner_text('#gpsTxt'), page.inner_text('#gpsTxt'))
     page.click('#gpsDel'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
     check('GPS sa dá zmazať', page.evaluate('WTapp.survey.gps') is None)
+    # --- Cavway X1 (Web Bluetooth, NUS, 64-bajtové pakety ako v TopoDroide) ---
+    page.evaluate("__bleDev.name = 'CavwayX1-0042'")
+    page.click('#devPill'); page.check('input[name=dt][value=cavway]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')
+    page.wait_for_function("WTapp.dev && WTapp.dev.type === 'cavway' && WTapp.dev.state === 'on'", timeout=5000); page.click('.sheet .x')
+    check('Cavway: pripojený cez NUS s protokolom cavway', page.evaluate('WTapp.dev.proto') == 'cavway')
+    page.evaluate('''window.__cw = (d, a, i, time, flags) => { const v = new Array(64).fill(0), mm = Math.round(d * 1000), u = x => Math.round(x * 65536 / 360) & 0xffff;
+      v[0] = 1; v[1] = flags; v[2] = (mm >> 16) & 0xff; v[3] = mm & 0xff; v[4] = (mm >> 8) & 0xff;
+      [[5, u(a)], [7, (Math.round(i * 65536 / 360) + 65536) & 0xffff]].forEach(([k, x]) => { v[k] = x & 0xff; v[k + 1] = x >> 8; });
+      [17, 18, 19, 20].forEach((k, j) => { v[k] = (time >>> (8 * j)) & 0xff; }); v[45] = 0xff; return v; }''')
+    n0, w0 = page.evaluate('WTapp.survey.shots.length'), len(page.evaluate('__ble.rx.writes'))
+    for k in range(3):
+        page.evaluate(f'__ble.tx.notify(__cw(12.345, 123.45, -12.5, {1764528000 + k}, 0xfe))')
+        if k == 1: page.evaluate(f'__ble.tx.notify(__cw(12.345, 123.45, -12.5, {1764528000 + k}, 0xfe))')  # opakovaný paket
+        page.wait_for_timeout(80)
+    page.wait_for_timeout(200)
+    sh = page.evaluate('WTapp.survey.shots.slice(-1)[0]')
+    acks = [w[6] for w in page.evaluate('__ble.rx.writes')[w0:] if w[:5] == [0x64, 0x61, 0x74, 0x61, 0x3a] and w[5] == 1]
+    check('Cavway: 3 zhodné zámery = ťah, hodnoty ako v TopoDroide', page.evaluate('WTapp.survey.shots.length') == n0 + 1 and sh['to'] and abs(sh['d'] - 12.345) < 1e-6 and abs(sh['a'] - 123.45) < 0.01 and abs(sh['i'] + 12.5) < 0.01, sh)
+    check('Cavway: potvrdenie [1] | 0x55 v rámci data:, opakovaný paket bez potvrdenia', acks == [0xff, 0xff, 0xff], acks)
+    n1 = page.evaluate('WTapp.survey.shots.length')
+    for k in range(3):
+        page.evaluate(f'__ble.tx.notify(__cw(1.5, {40 + k * 0.1}, 0, {1764528100 + k}, {0x9e if k == 0 else 0x3e}))'); page.wait_for_timeout(80)
+    page.wait_for_timeout(200)
+    sc = page.evaluate('WTapp.survey.shots.slice(-3)')
+    check('Cavway: sken profilu = 3 bočné zámery, nie ťah', page.evaluate('WTapp.survey.shots.length') == n1 + 3 and all(x.get('scan') and not x['to'] for x in sc), [(x.get('scan'), x['to']) for x in sc])
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))

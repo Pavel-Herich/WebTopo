@@ -101,6 +101,22 @@
     }
     return { kind: 'other' };
   }
+  // Cavway X1 (podľa TopoDroidu: CavwayProtocol, CavwayData, CavwayComm): BLE NUS, jeden 64-bajtový paket v notifikácii.
+  // [0] 0x01 zámer, 0x02 kalibrácia (horná štvorica bitov 0 = dátový paket); [1] príznaky;
+  // dĺžka = ([2]·65536 + [4][3]) / 1000 m, azimut = [6][5]·360/65536, sklon = so znamienkom [8][7]·360/65536,
+  // natočenie = [10][9]·360/65536, čas [20..17] s. Potvrdenie: rámec „data:“ s bajtom [1] | 0x55, len nový paket.
+  const CAVWAY_SIZE = 64;
+  function decodeCavway(v) {
+    if (v.length !== CAVWAY_SIZE || (v[0] & 0xf0) !== 0) return null;
+    const u16 = k => v[k] | (v[k + 1] << 8), s16 = k => { const x = u16(k); return x >= 32768 ? x - 65536 : x; };
+    return {
+      kind: v[0] === 0x01 ? 'shot' : v[0] === 0x02 ? 'calib' : 'other', ack: (v[1] | 0x55) & 0xff,
+      d: (v[2] * 65536 + u16(3)) / 1000, a: u16(5) * 360 / 65536, i: s16(7) * 360 / 65536, roll: u16(9) * 360 / 65536,
+      t: (v[17] | (v[18] << 8) | (v[19] << 16) | (v[20] << 24)) >>> 0,
+      scan: ((v[1] ^ 0x60) >> 5) & 0x03,   // 3 začiatok skenu, 2 pokračovanie, 0 bez skenu
+      error: v[45] !== 0xff                 // chybové bajty 45–53 (G, M, sklon magnetického poľa, uhol)
+    };
+  }
   // Pamäť DistoX BLE (TopoDroid DistoXBLEComm): čítanie 0x3d adresa dĺžka, zápis 0x3e adresa dĺžka bajty (dĺžka 0–124),
   // odpoveď [0x3d|0x3e][adresa][dĺžka][bajty]. Stav na 0xC044, bit 0x20 = kalibračný režim; firmvér na 0xE000.
   const XBLE = { STATUS: 0xc044, CALIB_BIT: 0x20, FW: 0xe000 };
@@ -213,7 +229,7 @@
     const last = s.shots[s.shots.length - 1];
     // ďalšie opakovanie ťahu (napr. 4. meranie) sa pridá do priemeru ťahu, nie ako zámer
     if (last && last.to && last.raw && last.to === s.cur && t - last.t < 120000 &&
-        shotsClose(last, m, opt.tolD, opt.tolA) && !m.manual) {
+        shotsClose(last, m, opt.tolD, opt.tolA) && !m.manual && !m.scan) {
       last.raw.push([m.d, m.a, m.i]);
       Object.assign(last, averageShots(last.raw.map(r => ({ d: r[0], a: r[1], i: r[2] }))));
       last.t = t;
@@ -222,6 +238,7 @@
     ensureScraps(s);
     const shot = { id: uid(), from: s.cur, to: '', d: m.d, a: norm360(m.a), i: m.i, ext: s.ext, t, c: '', sp: s.act.plan, se: s.act.elev };
     if (m.manual) shot.manual = true;
+    if (m.scan) shot.scan = true;   // sken profilu (Cavway): vždy bočný zámer, nespája sa do ťahu
     s.shots.push(shot);
     return detectLeg(s, opt) || { kind: 'splay', shot };
   }
@@ -229,7 +246,7 @@
     const k = opt.legShots || 3, n = s.shots.length;
     if (k < 2 || n < k) return null;
     const grp = s.shots.slice(n - k);
-    if (!grp.every(x => !x.to && x.from === s.cur && !x.manual)) return null;
+    if (!grp.every(x => !x.to && x.from === s.cur && !x.manual && !x.scan)) return null;
     for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) if (!shotsClose(grp[a], grp[b], opt.tolD, opt.tolA)) return null;
     const av = averageShots(grp);
     const to = s.next && s.next !== s.cur ? s.next : suggestNext(s, s.cur);
@@ -1165,7 +1182,7 @@
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
     norm360, uid, isoDate, fmt, fmtAz, hex,
-    distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
+    distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeCavway, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,

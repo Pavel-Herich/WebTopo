@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.16';
+  const APP_VERSION = '1.17';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -215,6 +215,7 @@
     sap6: { label: 'SAP6 / DiscoX', sub: 'Web Bluetooth', api: 'ble' },
     sap5: { label: 'SAP5', sub: 'Web Bluetooth', api: 'ble' },
     bric: { label: 'BRIC4 / BRIC5', sub: 'Web Bluetooth', api: 'ble' },
+    cavway: { label: 'Cavway X1', sub: 'Web Bluetooth', api: 'ble' },
     auto: { label: 'Iný BLE prístroj', sub: 'zobrazí všetky BLE zariadenia, protokol zistí sám', api: 'ble' },
     sim: { label: 'Simulátor', sub: 'bez prístroja – na vyskúšanie', api: 'none' }
   };
@@ -225,7 +226,7 @@
     constructor(type) { this.type = type; this.state = 'off'; this.text = ''; this.stopped = false; this.name = DEV_TYPES[type].label; }
     setState(st, text) { this.state = st; this.text = text || ''; renderDev(); }
     log(t) { devLog(t); }
-    emit(m) { onMeasurement({ d: m.d, a: m.a, i: m.i, dev: this.name }); }
+    emit(m) { onMeasurement({ d: m.d, a: m.a, i: m.i, dev: this.name, scan: !!m.scan }); }
     canShot() { return this.state === 'on'; }
   }
 
@@ -257,6 +258,10 @@
     async open() {
       if (this.stopped || this.opening || this.reader) return;
       clearTimeout(this.rt);
+      // Chrome otvára Bluetooth sériový port zabezpečene (ConnectToService), takže starý DistoX si pri každom
+      // novom spojení môže pýtať PIN – keď je appka na pozadí, nepripájať sa (žiadosť by vyskočila nad inou appkou)
+      if (document.visibilityState === 'hidden') { this.waitVis = true; this.setState('wait', 'Čakám na prístroj…'); return; }
+      this.waitVis = false;
       this.opening = true;
       this.setState('connecting', 'Pripájam…');
       try { await this.port.open({ baudRate: 9600 }); }
@@ -352,6 +357,7 @@
         case 'sap6': return { filters: [{ namePrefix: 'SAP6' }, { namePrefix: 'DiscoX' }, { services: [U.SAP6_SVC] }], optionalServices: [U.SAP6_SVC] };
         case 'sap5': return { filters: [{ namePrefix: 'Shetland' }, { namePrefix: 'SAP' }], optionalServices: [U.NUS_SVC, U.CC254X_SVC, U.RN4870_SVC] };
         case 'bric': return { filters: [{ namePrefix: 'BRIC' }], optionalServices: [U.BRIC_MEAS, U.BRIC_CTRL] };
+        case 'cavway': return { filters: [{ namePrefix: 'Cavway' }], optionalServices: [U.NUS_SVC] };
         default: return { acceptAllDevices: true, optionalServices: all };
       }
     }
@@ -388,7 +394,7 @@
       if (kind === 'auto') {
         if (await this.svc(server, U.SAP6_SVC)) kind = 'sap6';
         else if (await this.svc(server, U.BRIC_MEAS)) kind = 'bric';
-        else if (await this.svc(server, U.NUS_SVC)) kind = /^DistoX/i.test(this.name) ? 'distoxble' : 'sap5';
+        else if (await this.svc(server, U.NUS_SVC)) kind = /^DistoX/i.test(this.name) ? 'distoxble' : /^Cavway/i.test(this.name) ? 'cavway' : 'sap5';
         else kind = 'sap5';
         this.log('Zistený protokol: ' + kind);
       }
@@ -402,10 +408,11 @@
         this.subs.push({ chr, h });
         return chr.startNotifications();
       };
-      if (kind === 'distoxble') {
+      if (kind === 'distoxble' || kind === 'cavway') {
         const s = await server.getPrimaryService(U.NUS_SVC);
         this.wr = await s.getCharacteristic(U.NUS_RX);
-        await on(await s.getCharacteristic(U.NUS_TX), v => this.onDistoXBle(v));
+        this.lastCw = null;
+        await on(await s.getCharacteristic(U.NUS_TX), v => kind === 'cavway' ? this.onCavway(v) : this.onDistoXBle(v));
       } else if (kind === 'sap5') {
         let s = await this.svc(server, U.NUS_SVC), rd = null;
         if (s) {
@@ -453,6 +460,17 @@
       this.write(this.wr, WT.distoxBleFrame([r.ack]));
       if (r.kind === 'shot' && !dup && r.msg.type === 'shot') this.emit(r.msg);
       else if (r.kind === 'calib' && !dup && r.cal) { this.cal = true; calReading(this, r.cal); }
+    }
+    // Cavway X1: 64-bajtový paket; opakovaný (rovnaký) paket sa ignoruje a nepotvrdzuje – ako v TopoDroide
+    onCavway(v) {
+      const r = WT.decodeCavway(v);
+      if (!r) { this.log('← ' + WT.hex(v)); return; }
+      if (this.lastCw && this.lastCw.length === v.length && this.lastCw.every((b, k) => b === v[k])) { this.log('← Cavway (opakovanie)'); return; }
+      this.lastCw = Uint8Array.from(v);
+      this.log('← Cavway ' + r.kind + ' ' + WT.fmt(r.d, 3) + ' m ' + WT.fmt(r.a, 2) + '° ' + WT.fmt(r.i, 2) + '°' + (r.scan ? ' sken' : '') + (r.error ? ' chyba senzora' : ''));
+      this.write(this.wr, WT.distoxBleFrame([r.ack]));
+      if (r.kind === 'shot') { this.emit(r); if (r.error) toast('Cavway hlási chybu senzorov pri tomto zámere', 'bad'); }
+      else if (r.kind === 'calib') toast('Kalibrácia Cavway sa robí v prístroji alebo v TopoDroide', 'bad');
     }
     // kalibrácia cez DistoX BLE: pamäť príkazmi 0x3d / 0x3e (ako TopoDroid), koeficienty naraz 52 bajtov
     canCal() { return this.proto === 'distoxble'; }
@@ -519,7 +537,7 @@
       if (this.proto === 'bric') { const t = WT.BRIC_CMD[c]; if (!t || !this.wr) return false; await this.write(this.wr, new TextEncoder().encode(t)); return true; }
       const b = (this.proto === 'sap6' ? WT.SAP6_CMD : WT.DISTOX_CMD)[c];
       if (b == null) return false;
-      await this.write(this.wr, this.proto === 'distoxble' ? WT.distoxBleFrame([b]) : [b]);
+      await this.write(this.wr, this.proto === 'distoxble' || this.proto === 'cavway' ? WT.distoxBleFrame([b]) : [b]);
       this.log('→ ' + c);
       if (c === 'calibOn' || c === 'calibOff') this.cal = c === 'calibOn';
       return true;
@@ -538,6 +556,8 @@
     }
     async disconnect() {
       this.stopped = true; clearTimeout(this.rt);
+      for (const s of this.subs || []) s.chr.removeEventListener('characteristicvaluechanged', s.h);
+      this.subs = [];
       try { if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); } catch (e) { /* */ }
       this.setState('off', 'Odpojené');
     }
@@ -1434,9 +1454,10 @@
     const note = () => {
       const type = (el.querySelector('input[name=dt]:checked') || {}).value;
       const n = {
-        distox2: 'DistoX najprv spáruj v Nastaveniach Androidu → Bluetooth (PIN 0000). Prvýkrát ho vyberieš zo zoznamu, potom sa appka pripája sama, aj po spustení. Chrome sa pripája so zabezpečením, preto Android po vypnutí DistoX alebo výpadku spojenia môže znova pýtať PIN – zadaj 0000. Kým je spojenie, obrazovka nezhasne a DistoX sa nevypne (Nastavenia).',
+        distox2: 'DistoX najprv spáruj v Nastaveniach Androidu → Bluetooth (PIN 0000). Prvýkrát ho vyberieš zo zoznamu, potom sa appka pripája sama, aj po spustení. Chrome sa pripája so zabezpečením (bez zabezpečenia, ako TopoDroid, to web nedovolí), preto Android po vypnutí DistoX alebo výpadku spojenia môže znova pýtať PIN – zadaj 0000. Na pozadí sa appka nepripája. Kým je spojenie, obrazovka nezhasne a DistoX sa nevypne (Nastavenia).',
         distoxble: 'Nepárovať v systéme – stačí zapnúť Bluetooth na DistoX a prvýkrát ho vybrať zo zoznamu, potom sa pripája sám.',
         bric: 'BRIC posiela zámery s indexom – opakované zámery po pripojení sa ignorujú.',
+        cavway: 'Nepárovať v systéme – zapni Bluetooth na Cavway a prvýkrát ho vyber zo zoznamu (CavwayX1-…). Sken profilu sa zapíše ako bočné zámery. Kalibrácia sa robí v prístroji alebo v TopoDroide.',
         auto: 'Zobrazí všetky BLE zariadenia v okolí; protokol sa zistí podľa služieb.',
         sim: 'Simulátor generuje zámery ako skutočný prístroj (bočné zámery + 3 zhodné zámery = ťah).'
       }[type] || '';
@@ -1959,7 +1980,11 @@
     $('#v3Fit').onclick = () => view3d && view3d.fit();
     $('#btnUndoData').onclick = undoDataStep;
     $('#emptyDev').onclick = deviceDialog;
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (sv) save(true); } else applyWake(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { if (sv) save(true); return; }
+      applyWake();
+      if (dev && dev.waitVis && !dev.stopped) dev.open();
+    });
     window.addEventListener('pagehide', () => { if (sv) save(true); });
     document.addEventListener('pointerdown', () => { if (S.sound && !actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* */ } } }, { once: true });
     renderDev();
