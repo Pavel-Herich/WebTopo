@@ -322,6 +322,32 @@ ok('Živý prieskum pre Loch: od počiatočnej stanice, magnetické azimuty, dek
   assert.deepStrictEqual(WT.liveBundle([L], s.id), { app: 'WebTopo', v: 2, current: s.id, surveys: [L] });
 });
 
+ok('Denivelácia a GPS počiatočnej stanice', () => {
+  const s = WT.newSurvey();
+  assert.strictEqual(s.name, 'Meranie');
+  for (const m of [{ d: 10, a: 0, i: 30 }, { d: 10, a: 0, i: 30 }, { d: 10, a: 0, i: 30 }, { d: 8, a: 90, i: -60 }, { d: 8, a: 90, i: -60 }, { d: 8, a: 90, i: -60 }]) WT.addMeasurement(s, m);
+  const r = WT.relief(s);
+  near(r.up, 5, 1e-9); near(r.down, 5 - 8 * Math.sin(60 * Math.PI / 180), 1e-9); near(r.range, r.up - r.down, 1e-12);
+  near(WT.geoidHeight(49.08, 19.6), 42.77, 0.01);                       // ako loch.js (EGM96)
+  const pos = { coords: { latitude: 49.08, longitude: 19.6, altitude: 780, accuracy: 4, altitudeAccuracy: 6 }, timestamp: 1764520000000 };
+  const ga = WT.gpsFix(pos, 'Mozilla/5.0 (Linux; Android 14) Chrome/131', '1'), gi = WT.gpsFix(pos, 'Mozilla/5.0 (iPhone) Safari', '1');
+  assert.deepStrictEqual([ga.altRef, gi.altRef, ga.acc, ga.st], ['ellipsoid', 'msl', 4, '1']);
+  near(WT.gpsSeaLevel(ga), 780 - WT.geoidHeight(49.08, 19.6), 1e-9);     // Android: nad elipsoidom
+  assert.strictEqual(WT.gpsSeaLevel(gi), 780);                            // Safari: nad morom
+  assert.strictEqual(WT.gpsSeaLevel(Object.assign({}, ga, { alt: null })), null);
+  s.gps = ga;
+  const L = WT.toLive(s);
+  assert.deepStrictEqual(Object.keys(L.gps), ['lat', 'lon', 'h', 'acc', 'st', 't']);
+  near(L.gps.h, 737.23, 0.01);
+  s.gps = Object.assign({}, ga, { st: 'X' });
+  assert.strictEqual(WT.toLive(s).gps, null, 'GPS stanice, ktorá v meraní nie je');
+  s.gps = gi;
+  const th = WT.toTherion(s);
+  assert(th.includes('# GPS stanice 1 (telefón, WGS 84): 49.080000° s. š., 19.600000° v. d., 780.0 m n. m. (EGM96 ≈ Bpv), presnosť ±4 m'), th);
+  assert(th.includes('#   cs long-lat') && th.includes('#   fix 1 19.6000000 49.0800000 780.0'));
+  assert(!/^\s*fix /m.test(th) && !/^\s*cs /m.test(th), 'fix a cs len ako poznámka');
+});
+
 // ---------------- kalibrácia DistoX ----------------
 // Surové kalibračné dáta z testov SexyTopo (CalibrationCalculatorTest.java). Referenčné výsledky dal
 // pôvodný Java kód SexyTopo (CalibAlgorithm.java, preklad Heebovho C# z PocketTopo) na týchto dátach;

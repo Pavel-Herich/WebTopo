@@ -112,6 +112,8 @@ body.land-l #palette{right:auto;left:100%;margin:0 0 0 6px}
 #btnUndoData:disabled{opacity:.35}
 body.sketching #btnUndoData{display:none}
 body.sketching #top,body.sketching #stBar{display:none}
+body.view3d #top,body.view3d #stBar,body.view3d #btnUndoData{display:none}
+#cv3D{background:#0d161d}.v3bar{position:absolute;top:54px;left:10px;display:flex;gap:6px}.v3bar .btn{background:#162531cc}
 #toast{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:92vw;padding:10px 16px;border-radius:12px;background:#263238;color:#fff;font-weight:600;box-shadow:0 6px 24px #0008;opacity:0;pointer-events:none;transition:.2s;z-index:50;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.ok{background:#2e7d32}#toast.bad{background:#c62828}
@@ -170,6 +172,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 .svrow .t,.exrow .t{flex:1;min-width:0}
 .svrow small,.exrow small{display:block;color:var(--muted);font-size:12px}
 .help p{margin:0 0 10px;font-size:14px}
+.gpsbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}.gpsbox .note{margin:4px 0 8px}
 .caltbl{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .caltbl th,.caltbl td{padding:6px 5px;font-size:13px}.caltbl th:first-child{position:sticky}
 .caltbl tr.off td{opacity:.4;text-decoration:line-through}.caltbl td.bad{color:var(--bad);font-weight:700}
@@ -186,25 +189,27 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   <div id="stBar">
     <button id="stChip">Od <b id="stCur">1.0</b><span class="arr">→</span><b id="stNext">1.1</b><span id="stExt">›</span></button>
     <button id="btnUndoData" class="ico" title="Krok späť" aria-label="Krok späť" disabled></button>
-    <div id="stHint">3 zhodné merania<br>= ťah</div>
+    <div id="stHint">3 zhodné zámery<br>= ťah</div>
   </div>
   <main>
     <section id="vData" class="view active">
       <div id="tblWrap">
         <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Dĺžka</th><th>Azimut</th><th>Sklon</th><th></th></tr></thead><tbody id="tbody"></tbody>
-        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať meranie">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Dĺžka"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Sklon"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
-        <div id="empty"><p>Zatiaľ žiadne merania. Pripoj prístroj alebo zapíš meranie do posledného riadku.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
+        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Dĺžka"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Sklon"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
+        <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer do posledného riadku.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
     <section id="vPlan" class="view"><canvas id="cvPlan"></canvas></section>
     <section id="vElev" class="view"><canvas id="cvElev"></canvas></section>
+    <section id="v3D" class="view"><canvas id="cv3D"></canvas><div class="v3bar"><button class="btn sm" id="v3Top">Pôdorys</button><button class="btn sm" id="v3Side">Bokom</button><button class="btn sm" id="v3Fit">Celé</button></div></section>
   </main>
   <div id="tools"></div>
   <nav id="tabs">
     <button data-v="vData" class="on" title="Dáta" aria-label="Dáta"></button>
     <button data-v="vPlan" title="Pôdorys" aria-label="Pôdorys"></button>
     <button data-v="vElev" title="Rozvinutý rez" aria-label="Rozvinutý rez"></button>
+    <button data-v="v3D" title="3D náhľad" aria-label="3D náhľad"></button>
   </nav>
 </div>
 <div id="toast"></div>

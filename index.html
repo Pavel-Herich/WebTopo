@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261129-2243">
+<meta name="build" content="20261130-1742">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -113,6 +113,8 @@ body.land-l #palette{right:auto;left:100%;margin:0 0 0 6px}
 #btnUndoData:disabled{opacity:.35}
 body.sketching #btnUndoData{display:none}
 body.sketching #top,body.sketching #stBar{display:none}
+body.view3d #top,body.view3d #stBar,body.view3d #btnUndoData{display:none}
+#cv3D{background:#0d161d}.v3bar{position:absolute;top:54px;left:10px;display:flex;gap:6px}.v3bar .btn{background:#162531cc}
 #toast{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:92vw;padding:10px 16px;border-radius:12px;background:#263238;color:#fff;font-weight:600;box-shadow:0 6px 24px #0008;opacity:0;pointer-events:none;transition:.2s;z-index:50;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.ok{background:#2e7d32}#toast.bad{background:#c62828}
@@ -171,6 +173,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 .svrow .t,.exrow .t{flex:1;min-width:0}
 .svrow small,.exrow small{display:block;color:var(--muted);font-size:12px}
 .help p{margin:0 0 10px;font-size:14px}
+.gpsbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}.gpsbox .note{margin:4px 0 8px}
 .caltbl{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .caltbl th,.caltbl td{padding:6px 5px;font-size:13px}.caltbl th:first-child{position:sticky}
 .caltbl tr.off td{opacity:.4;text-decoration:line-through}.caltbl td.bad{color:var(--bad);font-weight:700}
@@ -187,25 +190,27 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   <div id="stBar">
     <button id="stChip">Od <b id="stCur">1.0</b><span class="arr">→</span><b id="stNext">1.1</b><span id="stExt">›</span></button>
     <button id="btnUndoData" class="ico" title="Krok späť" aria-label="Krok späť" disabled></button>
-    <div id="stHint">3 zhodné merania<br>= ťah</div>
+    <div id="stHint">3 zhodné zámery<br>= ťah</div>
   </div>
   <main>
     <section id="vData" class="view active">
       <div id="tblWrap">
         <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Dĺžka</th><th>Azimut</th><th>Sklon</th><th></th></tr></thead><tbody id="tbody"></tbody>
-        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať meranie">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Dĺžka"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Sklon"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
-        <div id="empty"><p>Zatiaľ žiadne merania. Pripoj prístroj alebo zapíš meranie do posledného riadku.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
+        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Dĺžka"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Sklon"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
+        <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer do posledného riadku.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
     <section id="vPlan" class="view"><canvas id="cvPlan"></canvas></section>
     <section id="vElev" class="view"><canvas id="cvElev"></canvas></section>
+    <section id="v3D" class="view"><canvas id="cv3D"></canvas><div class="v3bar"><button class="btn sm" id="v3Top">Pôdorys</button><button class="btn sm" id="v3Side">Bokom</button><button class="btn sm" id="v3Fit">Celé</button></div></section>
   </main>
   <div id="tools"></div>
   <nav id="tabs">
     <button data-v="vData" class="on" title="Dáta" aria-label="Dáta"></button>
     <button data-v="vPlan" title="Pôdorys" aria-label="Pôdorys"></button>
     <button data-v="vElev" title="Rozvinutý rez" aria-label="Rozvinutý rez"></button>
+    <button data-v="v3D" title="3D náhľad" aria-label="3D náhľad"></button>
   </nav>
 </div>
 <div id="toast"></div>
@@ -343,12 +348,12 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function decodeBricErr(v) { return { e1: v.length > 0 ? v[0] : 0, e2: v.length > 9 ? v[9] : 0 }; }
   const hex = u8 => Array.from(u8, b => (b < 16 ? '0' : '') + b.toString(16)).join(' ');
 
-  // ============================== Prieskum ==============================
+  // ============================== Meranie (prieskum) ==============================
   function newSurvey(name) {
     const now = Date.now();
     return {
-      v: 1, id: uid(), name: name || 'Prieskum', created: now, modified: now, date: isoDate(now),
-      decl: 0, team: '', comment: '', fix: null, attach: '',
+      v: 1, id: uid(), name: name || 'Meranie', created: now, modified: now, date: isoDate(now),
+      decl: 0, team: '', comment: '', fix: null, attach: '', gps: null,
       start: '1', cur: '1', next: '2', ext: 1,
       shots: [], sketch: { plan: [], elev: [] }, log: [],
       scraps: { plan: [{ id: 'p1', name: '1', st: null }], elev: [{ id: 'e1', name: '1', st: null }] }, act: { plan: 'p1', elev: 'e1' }
@@ -653,6 +658,54 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     return leg;
   }
 
+  // Denivelácia: rozdiel najvyššej a najnižšej stanice v časti spojenej s počiatočnou stanicou;
+  // up / down = najvyššie a najnižšie miesto voči počiatočnej stanici.
+  function relief(s, g) {
+    g = g || compute(s);
+    const P0 = g.pos.get(s.start);
+    let up = 0, down = 0;
+    if (P0) for (const P of g.pos.values()) if (P.comp === P0.comp) { up = Math.max(up, P.z - P0.z); down = Math.min(down, P.z - P0.z); }
+    return { range: up - down, up, down };
+  }
+
+  // ---------------- GPS počiatočnej stanice (WGS 84) ----------------
+  // Výška geoidu EGM96 nad elipsoidom WGS 84 nad Slovenskom, mriežka 0,25° od 47,5° s. š., 16,5° v. d.,
+  // 11 riadkov × 27 stĺpcov – tá istá tabuľka ako v loch.js (geoid.ts, egm96-universal). EGM96 sa od
+  // kvázigeoidu Bpv líši oveľa menej, než je chyba výšky z GPS telefónu.
+  const GEOID = { LAT0: 47.5, LON0: 16.5, STEP: 0.25, ROWS: 11, COLS: 27, N: [
+    45.77, 45.24, 44.86, 44.66, 44.6, 44.61, 44.62, 44.56, 44.43, 44.2, 43.91, 43.57, 43.21, 42.87, 42.57, 42.32, 42.1, 41.88, 41.63, 41.37, 41.11, 40.84, 40.57, 40.28, 39.96, 39.64, 39.36,
+    45.5, 44.89, 44.43, 44.14, 44.02, 44.01, 44.06, 44.13, 44.17, 44.13, 43.97, 43.69, 43.33, 42.94, 42.59, 42.28, 41.99, 41.68, 41.35, 41.03, 40.74, 40.48, 40.21, 39.9, 39.53, 39.16, 38.87,
+    44.98, 44.41, 44, 43.75, 43.61, 43.56, 43.6, 43.7, 43.83, 43.92, 43.89, 43.71, 43.42, 43.07, 42.73, 42.41, 42.08, 41.71, 41.3, 40.9, 40.53, 40.22, 39.93, 39.6, 39.24, 38.89, 38.64,
+    44.39, 43.92, 43.64, 43.5, 43.43, 43.4, 43.42, 43.51, 43.65, 43.78, 43.83, 43.74, 43.54, 43.26, 42.97, 42.67, 42.32, 41.89, 41.4, 40.89, 40.43, 40.04, 39.71, 39.4, 39.08, 38.79, 38.56,
+    44.09, 43.64, 43.4, 43.32, 43.33, 43.36, 43.41, 43.49, 43.6, 43.71, 43.77, 43.74, 43.62, 43.43, 43.19, 42.9, 42.51, 42.01, 41.42, 40.82, 40.28, 39.84, 39.52, 39.25, 38.99, 38.73, 38.43,
+    44.27, 43.68, 43.32, 43.17, 43.18, 43.25, 43.33, 43.39, 43.44, 43.49, 43.52, 43.51, 43.46, 43.35, 43.17, 42.89, 42.46, 41.89, 41.24, 40.58, 40.01, 39.59, 39.28, 39.02, 38.74, 38.38, 37.89,
+    44.73, 43.99, 43.45, 43.17, 43.1, 43.13, 43.16, 43.15, 43.11, 43.06, 43.03, 43.01, 42.99, 42.93, 42.77, 42.48, 42.03, 41.44, 40.77, 40.13, 39.58, 39.15, 38.81, 38.47, 38.04, 37.45, 36.71,
+    45.06, 44.35, 43.78, 43.44, 43.28, 43.2, 43.12, 42.99, 42.83, 42.67, 42.56, 42.48, 42.4, 42.28, 42.05, 41.69, 41.2, 40.6, 39.96, 39.36, 38.83, 38.37, 37.95, 37.47, 36.85, 36.07, 35.14,
+    45.01, 44.54, 44.15, 43.87, 43.66, 43.46, 43.24, 42.98, 42.73, 42.52, 42.34, 42.17, 41.96, 41.66, 41.25, 40.74, 40.14, 39.51, 38.88, 38.28, 37.75, 37.26, 36.77, 36.22, 35.54, 34.72, 33.79,
+    44.62, 44.46, 44.3, 44.1, 43.83, 43.52, 43.19, 42.88, 42.63, 42.44, 42.26, 42.02, 41.66, 41.18, 40.57, 39.89, 39.19, 38.5, 37.84, 37.23, 36.68, 36.18, 35.7, 35.19, 34.59, 33.88, 33.08,
+    44.13, 44.12, 44.03, 43.79, 43.45, 43.04, 42.67, 42.4, 42.23, 42.12, 41.97, 41.7, 41.28, 40.7, 40.01, 39.28, 38.56, 37.86, 37.21, 36.61, 36.06, 35.59, 35.17, 34.74, 34.26, 33.65, 32.94
+  ] };
+  function geoidHeight(lat, lon) {
+    const G = GEOID;
+    const r = Math.min(Math.max((lat - G.LAT0) / G.STEP, 0), G.ROWS - 1), c = Math.min(Math.max((lon - G.LON0) / G.STEP, 0), G.COLS - 1);
+    const r0 = Math.min(Math.floor(r), G.ROWS - 2), c0 = Math.min(Math.floor(c), G.COLS - 2), u = c - c0, v = r - r0;
+    const at = (i, j) => G.N[(r0 + j) * G.COLS + c0 + i];
+    return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+  }
+  // Výška nad morom z GPS: Android dáva výšku nad elipsoidom (ako hovorí norma Geolocation), Safari nad morom.
+  const altRefOf = ua => /Android/i.test(ua || '') ? 'ellipsoid' : 'msl';
+  function gpsSeaLevel(g) {
+    if (!g || g.alt == null || !isFinite(g.alt)) return null;
+    return g.altRef === 'ellipsoid' ? g.alt - geoidHeight(g.lat, g.lon) : g.alt;
+  }
+  // poloha z navigator.geolocation → záznam merania
+  function gpsFix(pos, ua, st) {
+    const c = pos.coords;
+    return { lat: c.latitude, lon: c.longitude, alt: c.altitude == null ? null : c.altitude, altRef: altRefOf(ua), acc: c.accuracy,
+      altAcc: c.altitudeAccuracy == null ? null : c.altitudeAccuracy, t: pos.timestamp || Date.now(), st };
+  }
+  const fmtLatLon = g => Math.abs(g.lat).toFixed(6) + '° ' + (g.lat >= 0 ? 's. š.' : 'j. š.') + ', ' + Math.abs(g.lon).toFixed(6) + '° ' + (g.lon >= 0 ? 'v. d.' : 'z. d.');
+
   function stats(s) {
     let legs = 0, splays = 0, len = 0;
     for (const sh of s.shots) { if (sh.to) { legs++; len += sh.d; } else splays++; }
@@ -734,7 +787,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       splays.push([idx.get(sh.from), r3(h * Math.sin(az)), r3(h * Math.cos(az)), r3(sh.d * Math.sin(sh.i * D2R))]);
     }
     return { app: 'WebTopo', v: 1, id: s.id, name: s.name, date: s.date, decl: +s.decl ? +s.decl : null, start: s.start, attach: s.attach || '',
-      cur: s.cur, modified: s.modified, stations, legs, splays };
+      cur: s.cur, modified: s.modified, stations, legs, splays,
+      gps: s.gps && idx.has(s.gps.st) ? { lat: s.gps.lat, lon: s.gps.lon, h: gpsSeaLevel(s.gps), acc: s.gps.acc, st: s.gps.st, t: s.gps.t } : null };
   }
 
   // Ťahy náčrtu sú ukotvené k najbližšej stanici – pri oprave dát sa posúvajú so stanicou.
@@ -775,6 +829,12 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function toTherion(s) {
     const L = ['encoding  utf-8', '# ' + s.name + ' – export WebTopo ' + isoDate(Date.now())];
     if (s.comment) L.push('# ' + cleanComment(s.comment));
+    if (s.gps) {
+      const h = gpsSeaLevel(s.gps);
+      L.push('# GPS stanice ' + s.gps.st + ' (telefón, WGS 84): ' + fmtLatLon(s.gps) + (h == null ? '' : ', ' + fmt(h, 1) + ' m n. m. (EGM96 ≈ Bpv)') +
+        ', presnosť ±' + fmt(s.gps.acc, 0) + ' m, ' + new Date(s.gps.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
+      L.push('# Ako fix pre Therion (len ak nie je napojené na existujúci polygón):', '#   cs long-lat', '#   fix ' + s.gps.st + ' ' + s.gps.lon.toFixed(7) + ' ' + s.gps.lat.toFixed(7) + ' ' + (h == null ? '<výška>' : fmt(h, 1)));
+    }
     if (s.fix && s.fix.st) {
       L.push('', 'centreline', '  fix ' + s.fix.st + ' ' + s.fix.x + ' ' + s.fix.y + ' ' + s.fix.z, 'endcentreline');
     }
@@ -924,7 +984,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
 
   function safeName(n) {
-    return String(n || 'prieskum').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'prieskum';
+    return String(n || 'meranie').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'meranie';
   }
   function therionBundle(s) {
     const b = safeName(s.name);
@@ -1326,7 +1386,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
-    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle,
+    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, altRefOf, fmtLatLon,
     toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
@@ -1339,7 +1399,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.12';
+  const APP_VERSION = '1.13';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1355,7 +1415,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     zin: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     zout: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
     chev: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
-    vData: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14.5h18M9 9v11"/></svg>',
+    vData: '<svg viewBox="0 0 24 24"><text x="12" y="16.6" text-anchor="middle" font-size="12.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none" letter-spacing="-.3">123</text></svg>',
+    v3D: '<svg viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></svg>',
     vPlan: '<svg viewBox="0 0 24 24"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
     vElev: '<svg viewBox="0 0 24 24"><path d="M2 6h20" stroke-dasharray="2 2.5"/><path d="M4 10l5 4 4-2 7 6"/><circle cx="4" cy="10" r="1.3"/><circle cx="9" cy="14" r="1.3"/><circle cx="13" cy="12" r="1.3"/><circle cx="20" cy="18" r="1.3"/></svg>'
   };
@@ -1441,7 +1502,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     publishLive();
     renderAll();
   }
-  // Loch (loch.js na tom istom pôvode) číta všetky prieskumy z localStorage a zobrazí ich v 3D modeli
+  // Loch (loch.js na tom istom pôvode) číta všetky merania z localStorage a zobrazí ich v 3D modeli
   let liveAll = new Map();
   function writeLive() { try { localStorage.setItem(WT.LIVE_KEY, JSON.stringify(WT.liveBundle([...liveAll.values()], sv && sv.id))); } catch (e) { /* plné úložisko */ } }
   function publishLive() { if (!sv) return; liveAll.set(sv.id, WT.toLive(sv)); writeLive(); }
@@ -1844,7 +1905,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     onBricErr(v) {
       const e = WT.decodeBricErr(v), m = this.pending; this.pending = null;
       if (!m) return;
-      if (e.e1 || e.e2) { this.log('BRIC chyba ' + e.e1 + '/' + e.e2); toast('BRIC: chybné meranie (kód ' + (e.e1 || e.e2) + ')', 'bad'); return; }
+      if (e.e1 || e.e2) { this.log('BRIC chyba ' + e.e1 + '/' + e.e2); toast('BRIC: chybný zámer (kód ' + (e.e1 || e.e2) + ')', 'bad'); return; }
       const key = m.idx != null ? 'i' + m.idx : m.time + m.d;
       if (this.seen.has(key)) return;
       this.seen.add(key);
@@ -2076,7 +2137,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       toast('Ťah ' + r.shot.from + ' → ' + r.shot.to + ' · ' + WT.fmt(r.shot.d, 2) + ' m', 'ok');
     } else if (r.kind === 'legplus') {
       beep([1320]); vib(40);
-      toast('Ťah ' + r.shot.from + ' → ' + r.shot.to + ' spresnený (' + r.shot.raw.length + ' merania)', 'ok');
+      toast('Ťah ' + r.shot.from + ' → ' + r.shot.to + ' spresnený (' + r.shot.raw.length + ' zámery)', 'ok');
     } else {
       beep([880]); vib(35);
       toast('Zámer z ' + r.shot.from + ' · ' + WT.fmt(r.shot.d, 2) + ' m');
@@ -2094,17 +2155,18 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
 
   // ============================== vykreslenie ==============================
-  function renderAll() { renderHeader(); renderTable(); planView.requestRender(); elevView.requestRender(); }
+  function renderAll() { renderHeader(); renderTable(); planView.requestRender(); elevView.requestRender(); if (view3d) view3d.requestRender(); }
   function renderHeader() {
     const st = WT.stats(sv);
     $('#svName').textContent = sv.name;
-    $('#svStats').textContent = st.legs + ' ťahov · ' + st.splays + ' zámerov · ' + WT.fmt(st.len, 1) + ' m';
+    const rl = WT.relief(sv, geo);
+    $('#svStats').textContent = st.legs + ' ťahov · ' + st.splays + ' bočných · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m';
     $('#stCur').textContent = sv.cur;
     $('#stNext').textContent = sv.next;
     $('#stExt').textContent = sv.ext >= 0 ? '›' : '‹';
     const lg = sv.log[sv.log.length - 1];
-    $('#stHint').innerHTML = lg ? '<small>posledné meranie</small><br><b>' + WT.fmt(lg.d, 2) + ' m · ' + WT.fmt(+WT.fmtAz(lg.a), 1) + '° · ' + WT.fmt(lg.i, 1) + '°</b>'
-      : (S.legShots ? S.legShots + ' zhodné merania<br>= ťah' : 'ťahy sa zadávajú<br>ručne');
+    $('#stHint').innerHTML = lg ? '<small>posledný zámer</small><br><b>' + WT.fmt(lg.d, 2) + ' m · ' + WT.fmt(+WT.fmtAz(lg.a), 1) + '° · ' + WT.fmt(lg.i, 1) + '°</b>'
+      : (S.legShots ? S.legShots + ' zhodné zámery<br>= ťah' : 'ťahy sa zadávajú<br>ručne');
   }
   function renderDev() {
     applyWake();
@@ -2365,7 +2427,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       }
       if (!geo.pos.size) {
         c.fillStyle = '#7b8a97'; c.font = '14px system-ui, sans-serif'; c.textAlign = 'center';
-        c.fillText('Zatiaľ žiadne merania', W / 2, H / 2); c.textAlign = 'left';
+        c.fillText('Zatiaľ žiadne zámery', W / 2, H / 2); c.textAlign = 'left';
       }
       // mierka a sever
       const bar = steps.find(x => x * s >= 60) || 1000, bw = bar * s;
@@ -2550,7 +2612,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       const nr = rowLeg.raw ? rowLeg.raw.length : 0;
       body += '<div class="mgrid r4">' +
         mbtn('edit', 'Upraviť', rowLeg.c ? '✎ poznámka' : 'aj poznámku') +
-        mbtn('split', 'Rozdeliť', nr > 1 ? 'na ' + nr + ' zámery' : 'jedno meranie', { dis: nr < 2 }) +
+        mbtn('split', 'Rozdeliť', nr > 1 ? 'na ' + nr + ' zámery' : 'jeden zámer', { dis: nr < 2 }) +
         mbtn('multi', 'Označiť', 'viac riadkov') +
         mbtn('del', 'Vymazať', 'riadok', { bad: true }) + '</div>';
     }
@@ -2596,7 +2658,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       toast('Scrap ' + sc.name + ' ' + (where === 'above' ? 'nad' : 'pod') + ' scrapom ' + act.name + ' · od bodu ' + name, 'ok');
     };
     modal('Nový scrap od bodu ' + name, '<p class="muted">' + (proj === 'plan' ? 'Pôdorys' : 'Rozvinutý rez') + ': nový scrap bude nad alebo pod scrapom ' + esc(act.name) +
-      '. Doterajšie body a kresba sa zošednú, merania pokračujú z bodu ' + esc(name) + '. Export ich zoradí v mape cez break.</p>', [
+      '. Doterajšie body a kresba sa zošednú, zámery pokračujú z bodu ' + esc(name) + '. Export ich zoradí v mape cez break.</p>', [
       { label: 'Zrušiť' },
       { label: 'Pod', onClick: () => make('below') },
       { label: 'Nad', cls: 'pri', onClick: () => make('above') }
@@ -2640,7 +2702,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     try { meas = WT.checkMerge(sv, ids).meas; } catch (e) { toast(e.message, 'bad'); return; }
     const sp = WT.shotsSpread(meas);
     if (sp.dd > S.tolD || sp.da > S.tolA) {
-      const ok = await confirmBox('Merania sa líšia o ' + WT.fmt(sp.dd, 3) + ' m a ' + WT.fmt(sp.da, 1) + '° (tolerancia ' + S.tolD + ' m a ' + S.tolA + '°). Aj tak z nich spraviť ťah?', 'Spraviť ťah');
+      const ok = await confirmBox('Zámery sa líšia o ' + WT.fmt(sp.dd, 3) + ' m a ' + WT.fmt(sp.da, 1) + '° (tolerancia ' + S.tolD + ' m a ' + S.tolA + '°). Aj tak z nich spraviť ťah?', 'Spraviť ťah');
       if (!ok) return;
     }
     snap();
@@ -2648,7 +2710,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     multi = null; syncMulti();
     sel = { t: 'sh', id: leg.id }; flashId = leg.id;
     changed(true);
-    toast('Ťah ' + leg.from + ' → ' + leg.to + ' z ' + meas.length + ' meraní', 'ok');
+    toast('Ťah ' + leg.from + ' → ' + leg.to + ' z ' + meas.length + ' zámerov', 'ok');
   }
   async function multiDel() {
     const ids = [...multi];
@@ -2711,7 +2773,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<label>Sklon [°]<input id="fI" inputmode="decimal" value="' + (isNew ? '' : WT.fmt(sh.i, 2)) + '"></label>' +
       '<label>Rez<select id="fE"><option value="1">› doprava</option><option value="-1">‹ doľava</option></select></label>' +
       '</div><label>Poznámka<input id="fC" value="' + esc(sh.c || '') + '"></label>' +
-      (sh.raw ? '<p class="muted mono">Merania ťahu:<br>' + sh.raw.map(r => WT.fmt(r[0], 3) + ' m  ' + WT.fmtAz(r[1]) + '°  ' + WT.fmt(r[2], 2) + '°').join('<br>') + '</p>' : '');
+      (sh.raw ? '<p class="muted mono">Zámery ťahu:<br>' + sh.raw.map(r => WT.fmt(r[0], 3) + ' m  ' + WT.fmtAz(r[1]) + '°  ' + WT.fmt(r[2], 2) + '°').join('<br>') + '</p>' : '');
   }
   function readForm(el) {
     const v = { from: el.querySelector('#fFrom').value.trim(), to: el.querySelector('#fTo').value.trim(),
@@ -2724,7 +2786,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     return v;
   }
   function editDialog(sh) {
-    const m = modal('Upraviť meranie', shotForm(sh, false), [
+    const m = modal('Upraviť zámer', shotForm(sh, false), [
       { label: 'Zrušiť' },
       { label: 'Uložiť', cls: 'pri', onClick: el => {
         const v = readForm(el);
@@ -2771,9 +2833,9 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       const n = {
         distox2: 'DistoX najprv spáruj v Nastaveniach Androidu → Bluetooth (PIN 0000). Prvýkrát ho vyberieš zo zoznamu, potom sa appka pripája sama, aj po spustení. Chrome sa pripája so zabezpečením, preto Android po vypnutí DistoX alebo výpadku spojenia môže znova pýtať PIN – zadaj 0000. Kým je spojenie, obrazovka nezhasne a DistoX sa nevypne (Nastavenia).',
         distoxble: 'Nepárovať v systéme – stačí zapnúť Bluetooth na DistoX a prvýkrát ho vybrať zo zoznamu, potom sa pripája sám.',
-        bric: 'BRIC posiela merania s indexom – opakované merania po pripojení sa ignorujú.',
+        bric: 'BRIC posiela zámery s indexom – opakované zámery po pripojení sa ignorujú.',
         auto: 'Zobrazí všetky BLE zariadenia v okolí; protokol sa zistí podľa služieb.',
-        sim: 'Simulátor generuje merania ako skutočný prístroj (zámery + 3 zhodné merania = ťah).'
+        sim: 'Simulátor generuje zámery ako skutočný prístroj (bočné zámery + 3 zhodné zámery = ťah).'
       }[type] || '';
       el.querySelector('#dtNote').textContent = n;
       el.querySelector('#dSimAuto').style.display = type === 'sim' ? '' : 'none';
@@ -2798,12 +2860,14 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
       '<label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
-      '<label>Napojenie v Lochu: kde je počiatočná stanica <small>(bod modelu 25@hlavna alebo stanica iného prieskumu 12@Názov prieskumu; dá sa vybrať aj ťuknutím v Lochu)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
+      '<label>Napojenie v Lochu: kde je počiatočná stanica <small>(bod modelu 25@hlavna alebo stanica iného merania 12@Názov merania; dá sa vybrať aj ťuknutím v Lochu, alebo GPS)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
+      gpsBlock(sv.gps) +
       '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>' +
       '<details' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary><div class="grid2">' +
       '<label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label><label>X<input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
       '<label>Y<input id="fxY" inputmode="decimal" value="' + esc(f.y == null ? '' : f.y) + '"></label><label>Z<input id="fxZ" inputmode="decimal" value="' + esc(f.z == null ? '' : f.z) + '"></label></div></details>';
-    modal('Vlastnosti prieskumu', body, [
+    let gw = null;
+    const pm = modal('Vlastnosti merania', body, [
       { label: 'Zrušiť' },
       { label: 'Uložiť', cls: 'pri', onClick: el => {
         const g = id => el.querySelector(id).value.trim();
@@ -2812,6 +2876,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
         sv.name = g('#pName') || sv.name; sv.date = g('#pDate') || sv.date; sv.decl = decl;
         sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value; sv.attach = g('#pAttach');
+        sv.gps = gw.get(); gw.stop();
         if (g('#fxSt')) {
           const x = num(g('#fxX')), y = num(g('#fxY')), z = num(g('#fxZ'));
           if (![x, y, z].every(isFinite)) throw new Error('Súradnice fixu musia byť čísla');
@@ -2819,7 +2884,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         } else sv.fix = null;
         changed(true);
       } }
-    ]);
+    ], { onClose: () => gw && gw.stop() });
+    gw = gpsWidget(pm.el, sv.gps, () => pm.el.querySelector('#pStart').value.trim() || sv.start);
   }
 
   async function surveysDialog() {
@@ -2827,21 +2893,22 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     const list = (await DB.all()).sort((a, b) => b.modified - a.modified);
     const rows = list.map(s => {
       const st = WT.stats(s);
-      return '<div class="svrow' + (s.id === sv.id ? ' on' : '') + '" data-id="' + s.id + '"><div class="t"><b>' + esc(s.name) + '</b><small>' + esc(s.date) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m</small></div>' +
+      const rl = WT.relief(WT.normalizeSurvey(s));
+      return '<div class="svrow' + (s.id === sv.id ? ' on' : '') + '" data-id="' + s.id + '"><div class="t"><b>' + esc(s.name) + '</b><small>' + esc(s.date) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m' + (s.gps ? ' · GPS' : '') + '</small></div>' +
         '<button class="btn sm" data-a="open">Otvoriť</button><button class="btn sm bad" data-a="del">✕</button></div>';
     }).join('');
-    const m = modal('Prieskumy', '<div class="svlist">' + rows + '</div>', [
-      { label: 'Nový prieskum', cls: 'pri', onClick: () => { newSurveyDialog(); } }
+    const m = modal('Merania', '<div class="svlist">' + rows + '</div>', [
+      { label: 'Nové meranie', cls: 'pri', onClick: () => { newSurveyDialog(); } }
     ]);
     m.el.querySelectorAll('.svrow').forEach(r => r.onclick = async e => {
       const a = e.target.dataset.a, id = r.dataset.id;
       if (a === 'del') {
         const s = list.find(x => x.id === id);
-        if (!(await confirmBox('Natrvalo vymazať prieskum „' + s.name + '“? (Najprv si urob export.)', 'Vymazať'))) return;
+        if (!(await confirmBox('Natrvalo vymazať meranie „' + s.name + '“? (Najprv si urob export.)', 'Vymazať'))) return;
         await DB.del(id); liveAll.delete(id);
         if (id === sv.id) {
           const rest = list.filter(x => x.id !== id);
-          await openSurvey(rest[0] || WT.newSurvey('Prieskum ' + WT.isoDate(Date.now())), !rest[0]);
+          await openSurvey(rest[0] || WT.newSurvey('Meranie ' + WT.isoDate(Date.now())), !rest[0]);
         }
         writeLive(); close(m); surveysDialog();
       } else {
@@ -2850,18 +2917,63 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     });
   }
   function newSurveyDialog() {
-    modal('Nový prieskum', '<label>Názov<input id="nName" autofocus value="Prieskum ' + WT.isoDate(Date.now()) + '"></label>' +
+    let gw = null;
+    const nm = modal('Nové meranie', '<label>Názov<input id="nName" autofocus value="Meranie ' + WT.isoDate(Date.now()) + '"></label>' +
       '<label>Prvá stanica<input id="nSt" autocapitalize="off" value="1"></label>' +
-      '<label>Napojenie v Lochu <small>(nepovinné): bod modelu (25@hlavna) alebo stanica iného prieskumu (12@Názov prieskumu)</small><input id="nAttach" autocapitalize="off" spellcheck="false"></label>', [
+      gpsBlock(null) +
+      '<label>Napojenie v Lochu <small>(nepovinné): bod modelu (25@hlavna) alebo stanica iného merania (12@Názov merania); bez neho Loch použije GPS</small><input id="nAttach" autocapitalize="off" spellcheck="false"></label>', [
       { label: 'Zrušiť' },
       { label: 'Vytvoriť', cls: 'pri', onClick: async el => {
         const st = el.querySelector('#nSt').value.trim() || '1';
         if (!validName(st)) throw new Error('Neplatný názov stanice');
-        const s = WT.newSurvey(el.querySelector('#nName').value.trim() || 'Prieskum');
+        const s = WT.newSurvey(el.querySelector('#nName').value.trim() || 'Meranie');
         WT.setCurrent(s, st); s.start = st; s.attach = el.querySelector('#nAttach').value.trim();
+        s.gps = gw.get(); gw.stop();
         await openSurvey(s, true);
       } }
-    ]);
+    ], { onClose: () => gw && gw.stop() });
+    gw = gpsWidget(nm.el, null, () => nm.el.querySelector('#nSt').value.trim() || '1');
+  }
+
+  // ---------------- GPS počiatočnej stanice ----------------
+  // Poloha telefónu (WGS 84) sa číta opakovane, ostane najpresnejšia; patrí k počiatočnej stanici.
+  // Loch z nej vypočíta S-JTSK a výšku a meranie napojí na model, ak nie je napojené na bod.
+  function gpsText(g) {
+    if (!g) return 'Bez GPS. Na povrchu (vchod, závrt) ho odčítaj – Loch potom meranie napojí na model podľa polohy.';
+    const h = WT.gpsSeaLevel(g);
+    return WT.fmtLatLon(g) + (h == null ? ' · bez výšky' : ' · ' + WT.fmt(h, 0) + ' m n. m.') + ' · presnosť ±' + WT.fmt(g.acc, 0) + ' m';
+  }
+  const gpsBlock = g => '<div class="gpsbox"><b>GPS počiatočnej stanice</b><p id="gpsTxt" class="note">' + esc(gpsText(g)) + '</p>' +
+    '<div class="row gap"><button type="button" class="btn sm" id="gpsGo">' + (g ? 'Odčítať znova' : 'Odčítať GPS') + '</button>' +
+    '<button type="button" class="btn sm" id="gpsDel"' + (g ? '' : ' hidden') + '>Zmazať GPS</button></div></div>';
+  function gpsWidget(el, initial, stName) {
+    let best = initial || null, prev = null, watch = null, n = 0, t0 = 0, timer = null;
+    const txt = el.querySelector('#gpsTxt'), go = el.querySelector('#gpsGo'), del = el.querySelector('#gpsDel');
+    const show = () => {
+      txt.textContent = (watch != null ? 'Hľadám polohu… ' + Math.round((Date.now() - t0) / 1000) + ' s, ' + n + '× · ' + (best ? '' : 'zatiaľ nič') : '') + (best || watch == null ? gpsText(best) : '');
+      del.hidden = !best;
+    };
+    const stop = () => {
+      if (watch != null) navigator.geolocation.clearWatch(watch);
+      watch = null; clearInterval(timer);
+      if (!best) best = prev;
+      go.textContent = best ? 'Odčítať znova' : 'Odčítať GPS'; show();
+    };
+    go.onclick = () => {
+      if (watch != null) { stop(); return; }
+      if (!navigator.geolocation) { toast('Tento prehliadač nevie zistiť polohu', 'bad'); return; }
+      prev = best; best = null; n = 0; t0 = Date.now();
+      watch = navigator.geolocation.watchPosition(pos => {
+        n++; const f = WT.gpsFix(pos, navigator.userAgent, stName());
+        if (!best || f.acc <= best.acc) best = f;
+        show();
+      }, err => { stop(); toast('GPS: ' + (err.code === 1 ? 'prístup k polohe nie je povolený' : err.message || 'poloha nie je k dispozícii'), 'bad'); },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
+      go.textContent = 'Hotovo'; timer = setInterval(show, 1000); show();
+    };
+    del.onclick = () => { stop(); best = null; prev = null; go.textContent = 'Odčítať GPS'; show(); };
+    show();
+    return { get: () => { if (watch != null && !best) best = prev; if (best) best.st = stName(); return best; }, stop };
   }
   async function openSurvey(s, isNew) {
     if (sv && !isNew) await save(true);
@@ -2896,7 +3008,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       { id: 'zip', label: 'Balík pre Therion (.zip)', sub: '.th, .th2 + .xvi pre xtherion, PocketTopo .txt, záloha' },
       { id: 'th', label: 'Therion centreline (.th)', sub: 'ťahy, zámery, extend, dátum' },
       { id: 'txt', label: 'PocketTopo export (.txt)', sub: 'rovnaký formát ako „Export Therion“ z PocketTopo' },
-      { id: 'json', label: 'Záloha WebTopo (.json)', sub: 'všetko vrátane náčrtu a denníka meraní' }
+      { id: 'json', label: 'Záloha WebTopo (.json)', sub: 'všetko vrátane náčrtu a denníka zámerov' }
     ];
     const canShareFiles = !!(navigator.canShare && window.File && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] }));
     const body = '<div class="exlist">' + items.map(x => '<div class="exrow"><div class="t"><b>' + x.label + '</b><small>' + x.sub + '</small></div>' +
@@ -2921,7 +3033,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         if (/\.top$/i.test(f.name)) throw new Error('Binárny .top zatiaľ neviem – v PocketTopo použi Export → Therion (.txt)');
         const text = await f.text();
         const s = text.trim()[0] === '{' ? WT.fromJSON(text) : WT.fromPocketTopo(text, f.name.replace(/\.[^.]+$/, ''));
-        if (!s.shots.length) throw new Error('V súbore som nenašiel žiadne merania');
+        if (!s.shots.length) throw new Error('V súbore som nenašiel žiadne zámery');
         if (text.trim()[0] === '{') s.id = WT.uid();
         await openSurvey(s, true);
         closeAll();
@@ -2934,7 +3046,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function settingsDialog() {
     const body = '<div class="grid2"><label>Tolerancia dĺžky [m]<input id="sTolD" inputmode="decimal" value="' + S.tolD + '"></label>' +
       '<label>Tolerancia uhla [°]<input id="sTolA" inputmode="decimal" value="' + S.tolA + '"></label></div>' +
-      '<label>Ťah = koľko zhodných meraní za sebou<select id="sLeg"><option value="3">3 (ako PocketTopo)</option><option value="2">2</option><option value="0">vypnuté (ťahy ručne)</option></select></label>' +
+      '<label>Ťah = koľko zhodných zámerov za sebou<select id="sLeg"><option value="3">3 (ako PocketTopo)</option><option value="2">2</option><option value="0">vypnuté (ťahy ručne)</option></select></label>' +
       '<label>Automatické rozvinutie nového ťahu<select id="sAutoExt"><option value="azimuth">podľa azimutu: 15–165° doprava, 195–345° doľava (pri S a J ±15° ako predošlý)</option><option value="prev">ako predošlý ťah</option></select></label>' +
       '<label>Odbočka zo staršej stanice<select id="sBr"><option value="series">nová séria (1.3 → 2.1)</option><option value="continue">pokračovať číslovanie</option></select></label>' +
       '<label>Písmo tabuľky<select id="sFont"><option value="s">malé</option><option value="m">stredné</option><option value="l">veľké</option></select></label>' +
@@ -2965,14 +3077,16 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function helpDialog() {
     modal('Ako to funguje', '<div class="help">' +
       '<p><b>Pripojenie.</b> Ťukni na <i>Pripojiť</i> vpravo hore. DistoX2 najprv spáruj v systéme (PIN 0000), BLE prístroje nie. Prístroj vyberieš len prvýkrát; po výpadku aj po spustení appky sa pripája sám. Funguje v Chrome na Androide; iPhone nemá Web Serial ani Web Bluetooth.</p>' +
-      '<p><b>Meranie.</b> Každé meranie je zámer z aktuálnej stanice (Od). Tri zhodné merania za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrté zhodné meranie ťah len spresní.</p>' +
-      '<p><b>Stanice.</b> Nový prieskum začína bodom 1, ďalej 2, 3… Ťukni na pásik „Od → Do“: nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
-      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac meraní spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný riadok je nové meranie ručne. ↶ vráti posledný krok v dátach.</p>' +
+      '<p><b>Zámery.</b> Každý zámer ide z aktuálnej stanice (Od). Tri zhodné zámery za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní.</p>' +
+      '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na pásik „Od → Do“: nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
+      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný riadok je nový zámer zadaný ručne. ↶ vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
-      '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky prieskumy sa po každom meraní ukážu v 3D modeli, každý napojený na bod modelu alebo na stanicu iného prieskumu (pri založení, vo Vlastnostiach prieskumu alebo ťuknutím v Lochu).</p>' +
-      '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom meraní; pravidelne si rob export.</p>' +
+      '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) počiatočnej stanice. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
+      '<p><b>3D.</b> Štvrtá záložka: ťahanie otáča, dva prsty približujú, dvojité ťuknutie ukáže celé. ↕ v hlavičke je denivelácia.</p>' +
+      '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky merania sa po každom zámere ukážu v 3D modeli, každé napojené na bod modelu, na stanicu iného merania (pri založení, vo Vlastnostiach merania alebo ťuknutím v Lochu) alebo podľa GPS počiatočnej stanice.</p>' +
+      '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom zámere; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }
 
@@ -2986,9 +3100,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
   function menuDialog() {
     const st = WT.stats(sv);
-    const m = modal('WebTopo ' + APP_VERSION, '<p class="muted">' + esc(sv.name) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m</p>', [
-      { label: 'Prieskumy…', onClick: () => { surveysDialog(); } },
-      { label: 'Vlastnosti prieskumu…', onClick: () => { surveyProps(); } },
+    const rl = WT.relief(sv, geo);
+    const m = modal('WebTopo ' + APP_VERSION, '<p class="muted">' + esc(sv.name) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m · denivelácia ' + WT.fmt(rl.range, 1) + ' m (+' + WT.fmt(rl.up, 1) + ' / −' + WT.fmt(-rl.down, 1) + ' od ' + esc(sv.start) + ')</p>', [
+      { label: 'Merania…', onClick: () => { surveysDialog(); } },
+      { label: 'Vlastnosti merania…', onClick: () => { surveyProps(); } },
       { label: 'Prístroj…', onClick: () => { deviceDialog(); } },
       { label: 'Kalibrácia DistoX…', onClick: () => { calDialog(); } },
       { label: 'Export…', cls: 'pri', onClick: () => { exportDialog(); } },
@@ -3007,7 +3122,9 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (id !== 'vData' && multi) exitMulti();
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === id));
     document.querySelectorAll('#tabs [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === id));
-    document.body.classList.toggle('sketching', id !== 'vData');
+    document.body.classList.toggle('sketching', id === 'vPlan' || id === 'vElev');
+    document.body.classList.toggle('view3d', id === 'v3D');
+    if (id === 'v3D') { if (!view3d) view3d = new View3D($('#cv3D')); else { view3d.resize(); view3d.requestRender(); } }
     const pal = document.getElementById('palette'); if (pal) pal.hidden = true;
     const v = id === 'vPlan' ? planView : id === 'vElev' ? elevView : null;
     if (v) { v.resize(); if (!v.v) v.fit(); v.requestRender(); syncTools(); }
@@ -3021,6 +3138,129 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (v.tool !== 'pen') $('#palette').hidden = true;
     document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', v.tool === b.dataset.tool));
   }
+
+  // ============================== 3D náhľad ==============================
+  // Ortografický pohľad na polygón merania: ťahanie otáča, dva prsty približujú a posúvajú, dvojklik = celé.
+  class View3D {
+    constructor(cv) {
+      this.cv = cv; this.c = cv.getContext('2d');
+      this.yaw = -25; this.pitch = 35; this.scale = 0; this.ctr = [0, 0, 0]; this.pan = [0, 0];
+      this.ptr = new Map(); this.raf = 0; this.lastTap = 0;
+      cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); this.gest = null;
+        const now = Date.now(); if (this.ptr.size === 1 && now - this.lastTap < 300) { this.fit(); this.lastTap = 0; } else this.lastTap = now; });
+      cv.addEventListener('pointermove', e => this.move(e));
+      const up = e => { this.ptr.delete(e.pointerId); this.gest = null; };
+      cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+      cv.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+      new ResizeObserver(() => this.resize()).observe(cv.parentElement);
+    }
+    resize() {
+      const r = this.cv.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (r.width < 2 || r.height < 2) return;
+      this.W = r.width; this.H = r.height;
+      this.cv.width = Math.round(r.width * dpr); this.cv.height = Math.round(r.height * dpr);
+      this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px';
+      this.c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!this.scale) this.fit(); else this.requestRender();
+    }
+    requestRender() { if (!this.raf && curView === 'v3D') this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+    move(e) {
+      const prev = this.ptr.get(e.pointerId); if (!prev) return;
+      const cur = [e.offsetX, e.offsetY]; this.ptr.set(e.pointerId, cur);
+      if (this.ptr.size === 1) {
+        this.yaw += (cur[0] - prev[0]) * 0.45; this.pitch = Math.max(-90, Math.min(90, this.pitch + (cur[1] - prev[1]) * 0.45));
+      } else if (this.ptr.size === 2) {
+        const [a, b] = [...this.ptr.values()], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (this.gest) { this.pan[0] += mid[0] - this.gest.mid[0]; this.pan[1] += mid[1] - this.gest.mid[1]; if (this.gest.dist > 0) this.zoom(dist / this.gest.dist, mid[0], mid[1]); }
+        this.gest = { mid, dist };
+      }
+      this.requestRender();
+    }
+    zoom(f, x, y) {
+      const cx = this.W / 2 + this.pan[0], cy = this.H / 2 + this.pan[1];
+      this.pan[0] += (x - cx) * (1 - f); this.pan[1] += (y - cy) * (1 - f);
+      this.scale *= f; this.requestRender();
+    }
+    preset(yaw, pitch) { this.yaw = yaw; this.pitch = pitch; this.fit(); }
+    // body hlavnej časti (spojenej s počiatočnou stanicou)
+    data() {
+      const g = geo, P0 = g.pos.get(sv.start), comp = P0 ? P0.comp : 0, on = n => { const P = g.pos.get(n); return P && P.comp === comp; };
+      const legs = [], splays = [], st = [];
+      for (const s of g.segs) {
+        if (!on(s.from)) continue;
+        const a = [s.p[0], s.p[1], s.e[1]], b = [s.p[2], s.p[3], s.e[3]];
+        (s.kind === 'leg' ? legs : splays).push([a, b]);
+      }
+      for (const [n, P] of g.pos) if (P.comp === comp) st.push([n, [P.x, P.y, P.z]]);
+      return { legs, splays, st };
+    }
+    fit() {
+      const d = this.data(), pts = d.st.map(s => s[1]).concat(...d.splays);
+      if (!pts.length || !this.W) { this.scale = this.scale || 20; this.requestRender(); return; }
+      const lo = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])));
+      this.ctr = lo.map((v, k) => (v + hi[k]) / 2); this.pan = [0, 0];
+      const ext = Math.max(2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
+      this.scale = Math.min(this.W, this.H - 60) * 0.85 / ext;
+      this.requestRender();
+    }
+    proj(p) {
+      const y = this.yaw * Math.PI / 180, q = this.pitch * Math.PI / 180;
+      const x0 = p[0] - this.ctr[0], y0 = p[1] - this.ctr[1], z0 = p[2] - this.ctr[2];
+      const sx = x0 * Math.cos(y) - y0 * Math.sin(y), fy = x0 * Math.sin(y) + y0 * Math.cos(y);
+      const sy = fy * Math.sin(q) + z0 * Math.cos(q), depth = fy * Math.cos(q) - z0 * Math.sin(q);
+      return [this.W / 2 + this.pan[0] + sx * this.scale, this.H / 2 + this.pan[1] - sy * this.scale, depth];
+    }
+    draw() {
+      const c = this.c, W = this.W, H = this.H;
+      if (!W) return;
+      c.fillStyle = '#0d161d'; c.fillRect(0, 0, W, H);
+      const d = this.data();
+      if (!d.legs.length && !d.splays.length) {
+        c.fillStyle = '#8aa0b0'; c.font = '15px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText('Zatiaľ žiadne zámery', W / 2, H / 2); c.textAlign = 'left'; return;
+      }
+      const zs = d.st.map(s => s[1][2]), zmin = Math.min(...zs), zmax = Math.max(...zs), zr = Math.max(zmax - zmin, 0.01);
+      const col = z => 'hsl(' + Math.round((1 - (z - zmin) / zr) * 240) + ',85%,58%)';
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(190,205,215,.33)'; c.lineWidth = 1; c.beginPath();
+      if (!S.hideSplays) for (const [a, b] of d.splays) { const A = this.proj(a), B = this.proj(b); c.moveTo(A[0], A[1]); c.lineTo(B[0], B[1]); }
+      c.stroke();
+      // ťahy od najvzdialenejších, farba podľa výšky
+      const legs = d.legs.map(([a, b]) => { const A = this.proj(a), B = this.proj(b); return { A, B, z: (a[2] + b[2]) / 2, dep: (A[2] + B[2]) / 2 }; }).sort((u, v) => v.dep - u.dep);
+      c.lineWidth = 2.4;
+      for (const l of legs) { c.strokeStyle = col(l.z); c.beginPath(); c.moveTo(l.A[0], l.A[1]); c.lineTo(l.B[0], l.B[1]); c.stroke(); }
+      // stanice a názvy (bez prekrývania)
+      const boxes = [];
+      c.font = '12px system-ui,sans-serif'; c.textBaseline = 'middle';
+      for (const [n, p] of d.st) {
+        const P = this.proj(p), cur = n === sv.cur;
+        c.fillStyle = cur ? '#ffd54a' : '#e8eef2'; c.beginPath(); c.arc(P[0], P[1], cur ? 4.5 : 2.4, 0, 7); c.fill();
+        if (cur) { c.strokeStyle = '#ffd54a'; c.lineWidth = 1.5; c.beginPath(); c.arc(P[0], P[1], 9, 0, 7); c.stroke(); }
+        if (!S.labels && !cur) continue;
+        const w = c.measureText(n).width, bx = [P[0] + 6, P[1] - 8, P[0] + 10 + w, P[1] + 8];
+        if (!cur && boxes.some(b => bx[0] < b[2] && bx[2] > b[0] && bx[1] < b[3] && bx[3] > b[1])) continue;
+        boxes.push(bx); c.fillStyle = cur ? '#ffd54a' : '#b9c8d2'; c.fillText(n, P[0] + 7, P[1]);
+      }
+      // smerová ružica: S (sever), V (východ), hore
+      const gx = 40, gy = H - 46, L = 26, axis = (v, lbl, color) => {
+        const o = this.proj(this.ctr), e = this.proj([this.ctr[0] + v[0] / this.scale * L, this.ctr[1] + v[1] / this.scale * L, this.ctr[2] + v[2] / this.scale * L]);
+        const x = gx + e[0] - o[0], y = gy + e[1] - o[1];
+        c.strokeStyle = color; c.lineWidth = 2; c.beginPath(); c.moveTo(gx, gy); c.lineTo(x, y); c.stroke();
+        c.fillStyle = color; c.font = 'bold 12px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText(lbl, gx + (x - gx) * 1.3, gy + (y - gy) * 1.3); c.textAlign = 'left';
+      };
+      axis([0, 1, 0], 'S', '#ff6b6b'); axis([1, 0, 0], 'V', '#9ecbff'); axis([0, 0, 1], '↑', '#c8d6df');
+      // mierka a denivelácia
+      const nice = m => { const e = Math.pow(10, Math.floor(Math.log10(m))); return [1, 2, 5, 10].map(k => k * e).filter(v => v <= m).pop() || e; };
+      const sl = nice(90 / this.scale), px = sl * this.scale, x0 = W - 16 - px, y0 = H - 22;
+      c.strokeStyle = '#c8d6df'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, y0 - 5); c.lineTo(x0, y0); c.lineTo(x0 + px, y0); c.lineTo(x0 + px, y0 - 5); c.stroke();
+      c.fillStyle = '#c8d6df'; c.font = '12px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText(WT.fmt(sl, sl < 1 ? 1 : 0) + ' m', x0 + px / 2, y0 - 10); c.textAlign = 'left';
+      const rl = WT.relief(sv, geo), st = WT.stats(sv);
+      c.fillStyle = '#e8eef2'; c.font = '13px system-ui,sans-serif'; c.textBaseline = 'top';
+      c.fillText(sv.name + ' · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m', 12, 12);
+      c.fillStyle = '#8aa0b0'; c.fillText('+' + WT.fmt(rl.up, 1) + ' / −' + WT.fmt(-rl.down, 1) + ' m od ' + sv.start, 12, 30);
+      c.textBaseline = 'alphabetic';
+    }
+  }
+  let view3d = null;
 
   let planView, elevView;
   function init() {
@@ -3111,6 +3351,9 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     $('#enExt').onclick = () => { sv.ext = sv.ext >= 0 ? -1 : 1; save(); renderHeader(); renderEntry(); };
     $('#mLeg').onclick = multiLeg; $('#mDel').onclick = multiDel; $('#mX').onclick = exitMulti;
     $('#btnUndoData').innerHTML = ICON.undo;
+    $('#v3Top').onclick = () => view3d && view3d.preset(0, 90);
+    $('#v3Side').onclick = () => view3d && view3d.preset(view3d.yaw, 0);
+    $('#v3Fit').onclick = () => view3d && view3d.fit();
     $('#btnUndoData').onclick = undoDataStep;
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (sv) save(true); } else applyWake(); });
@@ -3133,7 +3376,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     try { last = localStorage.getItem('wt.last'); } catch (e) { /* */ }
     let s = list.find(x => x.id === last) || list.sort((a, b) => b.modified - a.modified)[0];
     const isNew = !s;
-    if (!s) s = WT.newSurvey('Prieskum ' + WT.isoDate(Date.now()));
+    if (!s) s = WT.newSurvey('Meranie ' + WT.isoDate(Date.now()));
     await openSurvey(s, isNew);
     publishAll();
     if (S.devOK && DEV_TYPES[S.devType] && DEV_TYPES[S.devType].api !== 'none') {

@@ -68,6 +68,12 @@ MOCK = r"""
     if (m[0] === 0x3e) { for (let k = 0; k < m[3]; k++) mem[ad + k] = m[4 + k]; setTimeout(() => window.__ble.tx.notify([0x3e, m[1], m[2], m[3]].concat(m.slice(4, 4 + m[3]))), 5); }
   };
   window.__bleDev = Object.assign(new EventTarget(), { name: 'DistoXBLE-1234', id: 'ble-1' });
+  // GPS: tri polohy po 150 ms, najpresnejšia je druhá
+  window.__geoFixes = [[49.0812, 19.6012, 740, 25], [49.08123, 19.60123, 735.4, 6], [49.0813, 19.6011, 731, 9]];
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+    watchPosition(ok) { let k = 0; const id = setInterval(() => { const f = window.__geoFixes[k++]; if (!f) return;
+      ok({ coords: { latitude: f[0], longitude: f[1], altitude: f[2], accuracy: f[3], altitudeAccuracy: 10 }, timestamp: Date.now() }); }, 150); return id; },
+    clearWatch(id) { clearInterval(id); }, getCurrentPosition() {} } });
   window.__bleDev.gatt = mk({ [NUS]: { '6e400002-b5a3-f393-e0a9-e50e24dcca9e': window.__ble.rx, '6e400003-b5a3-f393-e0a9-e50e24dcca9e': window.__ble.tx } });
   window.__breq = 0;
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => { window.__breq++; return window.__bleDev; }, getDevices: async () => [window.__bleDev] } });
@@ -362,7 +368,7 @@ with sync_playwright() as p:
     lk = page.locator('.sheet a.btn:has-text("3D v Lochu")')
     check('menu: Zobraz v 3D v Lochu', lk.count() == 1 and lk.inner_text().strip() == 'Zobraz v 3D v Lochu', lk.count() and lk.inner_text())
     check('menu: 3D v Lochu je odkaz (prehliadač ho neblokuje)', lk.count() == 1 and lk.get_attribute('href').endswith('/loch.js/?webtopo=1') and lk.get_attribute('target') == 'loch', lk.count() and lk.get_attribute('href'))
-    page.click('.sheet .btn:has-text("Vlastnosti prieskumu")'); page.fill('#pAttach', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
+    page.click('.sheet .btn:text-is("Vlastnosti merania…")'); page.fill('#pAttach', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
     live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))
     check('napojenie na bod modelu sa uloží a pošle Lochu', [x['attach'] for x in live['surveys'] if x['id'] == live['current']] == ['25@hlavna'])
 
@@ -494,7 +500,7 @@ with sync_playwright() as p:
     check('dáta ostanú po obnovení (IndexedDB)', page.evaluate('WTapp.survey.shots.length') == 51)
     page.wait_for_function("WTapp.dev && WTapp.dev.state === 'on'", timeout=8000)
     check('po spustení sa pripojí k poslednému prístroju bez výberu', page.evaluate('__breq') == 0 and page.evaluate('WTapp.dev.type') == 'distoxble')
-    page.click('#btnMenu'); page.click('.sheet .btn:has-text("Prieskumy")')
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Merania…")')
     page.wait_for_timeout(300)
     n_sv = page.locator('.svrow').count()
     check('zoznam prieskumov', n_sv == 2, n_sv)
@@ -524,7 +530,7 @@ with sync_playwright() as p:
     page.click('#tabs [data-v=vElev]'); page.wait_for_timeout(300); page.screenshot(path=f'{OUT}/15_sirka_vlavo_rez.png')
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(200)
     check('späť na výšku: spodné lišty', not page.evaluate("document.body.classList.contains('land')") and page.locator('#tabs').bounding_box()['y'] > 780)
-    check('záložky sú ikony', page.locator('#tabs [data-v] svg').count() == 3 and page.inner_text('#tabs').strip() == '')
+    check('záložky sú ikony (tabuľka 123, 3D)', page.locator('#tabs [data-v] svg').count() == 4 and page.inner_text('#tabs').strip() == '123', page.inner_text('#tabs'))
     # --- kalibrácia so simulátorom ---
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
     page.click('#devPill'); page.check('input[name=dt][value=sim]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')
@@ -543,6 +549,40 @@ with sync_playwright() as p:
     check('simulátor: koeficienty zapísané', sm == r['coeff'])
     page.screenshot(path=f'{OUT}/17_kalibracia_sim.png')
     page.click('.sheet .x')
+    # --- denivelácia, ikona 123, 3D náhľad ---
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
+    check('hlavička: denivelácia', '↕' in page.inner_text('#svStats'), page.inner_text('#svStats'))
+    check('tlačidlo tabuľky má ikonu 123', '>123<' in page.inner_html('#tabs [data-v=vData]'))
+    page.click('#tabs [data-v=v3D]'); page.wait_for_timeout(500)
+    px = page.evaluate('''() => { const c = document.querySelector('#cv3D'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let k = 0; k < d.length; k += 16) { const r = d[k], g = d[k + 1], b = d[k + 2]; if (Math.max(r, g, b) - Math.min(r, g, b) > 80) n++; } return n; }''')
+    check('3D náhľad: farebný polygón, bez horných líšt', px > 200 and not page.is_visible('#top') and page.locator('#tabs [data-v]').count() == 4, px)
+    page.screenshot(path=f'{OUT}/19_3d.png')
+    cv = page.locator('#cv3D').bounding_box()
+    page.mouse.move(cv['x'] + 150, cv['y'] + 300); page.mouse.down(); page.mouse.move(cv['x'] + 260, cv['y'] + 260, steps=6); page.mouse.up(); page.wait_for_timeout(200)
+    page.click('#v3Top'); page.wait_for_timeout(200)
+    check('3D náhľad: otáčanie a Pôdorys', page.evaluate('true'))
+    page.screenshot(path=f'{OUT}/20_3d_podorys.png')
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
+    # --- nové meranie s GPS ---
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Merania…")'); page.wait_for_timeout(200)
+    page.click('.modal:last-child .btn.pri:has-text("Nové meranie")')
+    page.fill('#nName', 'Vchod GPS'); page.click('#gpsGo')
+    page.wait_for_function("/±6 m/.test(document.querySelector('#gpsTxt').textContent) && /3×/.test(document.querySelector('#gpsTxt').textContent)", timeout=5000)
+    page.screenshot(path=f'{OUT}/21_gps.png')
+    page.click('#gpsGo'); page.click('.modal:last-child .btn.pri:has-text("Vytvoriť")'); page.wait_for_timeout(300)
+    gps = page.evaluate('WTapp.survey.gps')
+    check('GPS: uložená najpresnejšia poloha k stanici 1', gps and gps['acc'] == 6 and gps['lat'] == 49.08123 and gps['st'] == '1' and page.evaluate('WTapp.survey.name') == 'Vchod GPS', gps)
+    for k in range(3): page.evaluate('WTapp.onMeasurement({ d: 12, a: 200, i: -35 })')
+    live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))
+    lg = [x for x in live['surveys'] if x['id'] == live['current']][0]['gps']
+    check('GPS ide Lochu (výška nad morom)', lg and lg['lat'] == 49.08123 and abs(lg['h'] - 735.4) < 1e-6 and lg['acc'] == 6 and lg['st'] == '1', lg)
+    th = page.evaluate('WT.toTherion(WTapp.survey)')
+    check('GPS v .th ako poznámka a návrh fixu', '# GPS stanice 1 (telefón, WGS 84): 49.081230° s. š., 19.601230° v. d., 735.4 m n. m.' in th and '#   fix 1 19.6012300 49.0812300 735.4' in th, [l for l in th.splitlines() if 'GPS' in l or 'fix' in l])
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Vlastnosti merania…")')
+    check('Vlastnosti merania ukazujú GPS', '±6 m' in page.inner_text('#gpsTxt'), page.inner_text('#gpsTxt'))
+    page.click('#gpsDel'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
+    check('GPS sa dá zmazať', page.evaluate('WTapp.survey.gps') is None)
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))
