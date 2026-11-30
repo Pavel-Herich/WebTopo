@@ -69,10 +69,10 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 
 ## Práca v jaskyni
 
-- **Od → Do** (pásik hore): aktuálna stanica a názov ďalšej, ťuknutím ich zmeníš. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
+- Hore je len názov merania, **↶ Späť** (krok späť v dátach) a prístroj. Posledný prázdny riadok tabuľky je nový ručný zámer: vyplň a ťukni na +. Číslo stanice v ňom je aktuálna stanica: ťuknutím zmeníš ju aj názov ďalšej (ide to aj cez bod v náčrte). Šípka ›/‹ na konci je smer nového ťahu v reze. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
 - Každý zámer ide z aktuálnej stanice. **3 zhodné zámery** (±5 cm, ±1,7°) = ťah a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní. Tolerancie a počet zámerov (2/3/vypnuté) sú v Nastaveniach.
-- Hlavička ukazuje počet ťahov, bočných zámerov, dĺžku a **denivelácie** (↕, rozdiel najvyššej a najnižšej stanice). V Menu je aj najvyššie a najnižšie miesto voči počiatočnej stanici.
-- Záložky sú ikony: **123** (tabuľka zámerov), Pôdorys, Rozvinutý rez a **3D náhľad**. **Na šírku** ostanú horné lišty hore, nástroje náčrtu a záložky idú do zvislých stĺpcov na strane, kde je spodok telefónu.
+- **Denivelácia** (rozdiel najvyššej a najnižšej stanice) je v 3D náhľade, v zozname meraní a v Menu, tam aj s najvyšším a najnižším miestom voči počiatočnej stanici. Dvojšípka je kreslená čiarou v hrúbke písma, nie znakom ↕ (v Androide by mohol byť ako emoji).
+- Záložky sú ikony: **123** (tabuľka zámerov), Pôdorys, Rozvinutý rez a **3D náhľad**. **Na šírku** ostane horná lišta hore, nástroje náčrtu a záložky idú do zvislých stĺpcov na strane, kde je spodok telefónu.
 - **3D náhľad:** polygón farebne podľa výšky, bočné zámery sivo, stanice s názvami, aktuálna žltá. Ťahanie otáča, dva prsty približujú a posúvajú, dvojité ťuknutie ukáže celé. Tlačidlá Pôdorys, Bokom a Celé, vľavo dole smery S, V a hore, vpravo dole mierka.
 - Pri spustení sa na sekundu ukáže **WebTopo – A simple cave surveying tool**.
 - V menu je voľba **Nezhasínať obrazovku**.
@@ -97,7 +97,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 37 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS).
-- `test/ui_test.py`: 114 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 115 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

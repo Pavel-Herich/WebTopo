@@ -146,7 +146,14 @@ with sync_playwright() as p:
     check('ACK so sekvenčným bitom', [a[0] for a in acks[:3]] == [0x55, 0xd5, 0x55], acks[:3])
     check('aktuálna stanica 4 → 5', st['cur'] == '4' and st['next'] == '5', st)
     page.screenshot(path=f'{OUT}/03_data.png')
-    check('posledné meranie v hornom pásiku', '4.19 m' in page.inner_text('#stHint'), page.inner_text('#stHint'))
+    tb_ = {k: page.locator(k).bounding_box() for k in ('#svName', '#btnUndoData', '#devPill')}
+    check('hlavička: len názov, Späť vľavo od Pripojiť, bez riadku Od → Do', page.inner_text('#title').strip() == page.evaluate('WTapp.survey.name')
+          and tb_['#svName']['x'] < tb_['#btnUndoData']['x'] < tb_['#devPill']['x'] and abs(tb_['#btnUndoData']['y'] - tb_['#devPill']['y']) < 10
+          and page.locator('#stBar').count() == 0, tb_)
+    eb = page.locator('tr.entry td').nth(3).bounding_box(); lb = page.locator('#tbody tr').last.locator('td').nth(3).bounding_box()
+    st_ = page.evaluate('''(() => { const i = getComputedStyle(document.querySelector('#enD')), b = getComputedStyle(document.querySelector('#enAdd'));
+      return { ib: i.borderTopStyle, ibg: i.backgroundColor, bbg: b.backgroundColor }; })()''')
+    check('posledný riadok ako prázdny riadok tabuľky (bez rámčekov, obyčajné +)', st_['ib'] == 'none' and st_['ibg'] == 'rgba(0, 0, 0, 0)' and st_['bbg'] == 'rgba(0, 0, 0, 0)' and abs(eb['height'] - lb['height']) < 3, (st_, eb['height'], lb['height']))
 
     # výpadok spojenia → automatické znovupripojenie
     page.evaluate('__port.failNext = 1; __port.drop()')
@@ -189,7 +196,7 @@ with sync_playwright() as p:
     box = page.locator('#cvPlan').bounding_box()
     cx, cy = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
     check('náčrt: predvolene posun', page.locator('#tools [data-tool=pan].on').count() == 1)
-    check('náčrt: bez horných líšt', not page.locator('#top').is_visible() and not page.locator('#stBar').is_visible())
+    check('náčrt: bez hornej lišty', not page.locator('#top').is_visible())
     s0 = page.evaluate('WTapp.planView().v.s')
     page.click('#tZin'); s1 = page.evaluate('WTapp.planView().v.s')
     page.click('#tZout'); page.click('#tZout'); s2 = page.evaluate('WTapp.planView().v.s')
@@ -275,7 +282,7 @@ with sync_playwright() as p:
     check('späť do scrapu 2 cez dlhé podržanie a Pokračovať', page.evaluate('WTapp.survey.act.plan') == 'p2' and page.evaluate('WTapp.survey.cur') == lg['to'])
     # --- okno nad klávesnicou ---
     page.click('#tabs [data-v=vData]')
-    page.click('#stChip')
+    page.click('#enFrom')
     page.focus('#sdNext')
     page.set_viewport_size({'width': 412, 'height': 380})   # klávesnica zaberie spodok obrazovky
     page.wait_for_timeout(500)
@@ -520,7 +527,7 @@ with sync_playwright() as p:
     page.click('.sheet .x')
 
     # --- dialógy na snímky ---
-    page.click('#stChip'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/10_stanice.png'); page.click('.sheet .x')
+    page.click('#enFrom'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/10_stanice.png'); page.click('.sheet .x')
     page.click('#tbody tr.leg >> nth=2 >> td.mn'); page.wait_for_timeout(300); page.screenshot(path=f'{OUT}/11_menu_riadku.png'); page.click('.sheet .x')
     page.click('#devPill'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/12_pristroj_dialog.png'); page.click('.sheet .x')
 
@@ -535,7 +542,7 @@ with sync_playwright() as p:
     check('na šírku: farby vedľa panela', pb['x'] + pb['width'] <= tl['x'] + 1 and pb['y'] >= 0, pb)
     page.screenshot(path=f'{OUT}/13_sirka_podorys.png'); page.click('#tPen')
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/14_sirka_data.png')
-    check('na šírku: v dátach horné lišty hore', page.locator('#top').bounding_box()['width'] > 800 and page.locator('#stBar').bounding_box()['y'] < 80)
+    check('na šírku: v dátach horné lišty hore', page.locator('#top').bounding_box()['width'] > 800 and page.locator('#btnUndoData').bounding_box()['y'] < 80 and page.locator('#tblWrap').bounding_box()['y'] < 120)
     page.evaluate("Object.defineProperty(screen.orientation, 'angle', { configurable: true, get: () => 270 }); WTapp.orient()"); page.wait_for_timeout(200)
     tb = page.locator('#tabs').bounding_box()
     check('na šírku otočené na druhú stranu: panely vľavo', page.evaluate("document.body.classList.contains('land-l')") and tb['x'] < 20, tb)
@@ -563,7 +570,9 @@ with sync_playwright() as p:
     page.click('.sheet .x')
     # --- denivelácia, ikona 123, 3D náhľad ---
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
-    check('hlavička: denivelácia', '↕' in page.inner_text('#svStats'), page.inner_text('#svStats'))
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Merania…")'); page.wait_for_timeout(200)
+    check('zoznam meraní: denivelácia s kreslenou dvojšípkou (nie znak ↕)', page.locator('.svrow svg.updn').count() >= 1 and '↕' not in page.inner_text('.sheet'), page.locator('.svrow svg.updn').count())
+    page.click('.sheet .x')
     check('tlačidlo tabuľky má ikonu 123', '>123<' in page.inner_html('#tabs [data-v=vData]'))
     page.click('#tabs [data-v=v3D]'); page.wait_for_timeout(500)
     px = page.evaluate('''() => { const c = document.querySelector('#cv3D'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;

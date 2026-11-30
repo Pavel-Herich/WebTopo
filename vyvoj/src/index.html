@@ -22,20 +22,12 @@ svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .ico:active{background:var(--panel2)}
 #title{flex:1;min-width:0}
 #svName{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#svStats{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill{display:flex;align-items:center;gap:7px;max-width:46vw;height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:var(--panel2);font-size:13px;font-weight:600}
 .pill span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill .dot{width:9px;height:9px;border-radius:50%;background:#607d8b;flex:none}
 .pill.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .pill.connecting .dot,.pill.wait .dot{background:var(--warn);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.25}}
-#stBar{display:flex;align-items:center;gap:8px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left));background:var(--panel);border-bottom:1px solid var(--line)}
-#stChip{display:flex;align-items:center;gap:8px;border:1px solid #2f6d8f;background:#123047;border-radius:10px;padding:7px 12px;font-size:15px}
-#stChip b{font-size:17px;color:#b3e5fc}
-#stChip .arr{color:var(--muted)}
-#stExt{font-weight:800;color:var(--warn);font-size:18px}
-#stHint{font-size:12px;color:var(--muted);margin-left:auto;text-align:right}
-#stBar .ico{flex:none}
 main{flex:1;position:relative;min-height:0}
 .view{position:absolute;inset:0;display:none}
 .view.active{display:block}
@@ -52,11 +44,11 @@ td.mn svg{width:16px;height:16px;vertical-align:middle}
 td.editing{padding:3px 4px}
 input.cell{display:inline-block;width:4.6em;margin:0;padding:6px;font:inherit;text-align:right;border:1px solid var(--acc);border-radius:6px;background:#0b1520;color:var(--text)}
 td.st input.cell{width:4.2em;text-align:left}
-tr.entry td{padding:5px 3px;border-bottom:0;background:#132230}
-tr.entry input{width:100%;min-width:3.4em;margin:0;padding:7px 5px;font:inherit;text-align:right;border:1px dashed #36506a;border-radius:6px;background:transparent;color:var(--text)}
-tr.entry #enTo{text-align:left}
-tr.entry input:focus{border-style:solid;border-color:var(--acc);outline:none}
-tr.entry .add{width:24px;height:30px;border:0;border-radius:6px;background:var(--pri);color:#fff;font-weight:800;font-size:16px;padding:0}
+tr.entry input{display:block;width:100%;min-width:3em;margin:0;padding:0;font:inherit;line-height:inherit;text-align:right;border:0;border-radius:0;background:transparent;color:var(--text);outline:none}
+tr.entry #enTo{text-align:left;font-weight:600}
+tr.entry input::placeholder{color:var(--muted);opacity:1}
+tr.entry input:focus{box-shadow:0 2px 0 var(--acc)}
+tr.entry .add{width:24px;height:24px;border:0;background:transparent;color:var(--muted);font:400 20px/1 system-ui,sans-serif;padding:0}
 #enFrom{color:#b3e5fc;cursor:pointer}#enExt{cursor:pointer}
 tr.splay td{color:var(--muted);font-weight:400}
 tr.leg td{color:var(--leg)}
@@ -89,13 +81,13 @@ body.sketching #tools{display:flex}
 #palette[hidden]{display:none}
 #palette{flex-wrap:nowrap}#palette .tb{flex:none;width:38px}
 /* na šírku (telefón): spodné panely ako zvislé stĺpce na fyzickom spodku telefónu */
-body.land #app{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto auto minmax(0,1fr)}
-body.land #top,body.land #stBar{grid-column:1/-1}
-body.land main{grid-row:3;grid-column:1;margin-left:env(safe-area-inset-left)}
-body.land #tools{grid-row:3;grid-column:2;border-top:0;border-left:1px solid var(--line);padding:6px}
+body.land #app{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(0,1fr)}
+body.land #top{grid-column:1/-1}
+body.land main{grid-row:2;grid-column:1;margin-left:env(safe-area-inset-left)}
+body.land #tools{grid-row:2;grid-column:2;border-top:0;border-left:1px solid var(--line);padding:6px}
 body.land.sketching #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
 body.land #tools .tb{width:38px}
-body.land #tabs{grid-row:3;grid-column:3;flex-direction:column;justify-content:flex-start;border-top:0;border-left:1px solid var(--line);padding:6px;padding-right:max(6px,env(safe-area-inset-right))}
+body.land #tabs{grid-row:2;grid-column:3;flex-direction:column;justify-content:flex-start;border-top:0;border-left:1px solid var(--line);padding:6px;padding-right:max(6px,env(safe-area-inset-right))}
 body.land #tabs [data-v]{flex:0 0 auto;width:46px;height:46px}
 body.land #palette{display:grid;grid-template-columns:repeat(2,38px);left:auto;right:100%;bottom:auto;top:6px;margin:0 6px 0 0}
 body.land #palette[hidden]{display:none}
@@ -104,17 +96,16 @@ body.land-l main{grid-column:3;margin-left:0;margin-right:env(safe-area-inset-ri
 body.land-l #tabs{grid-column:1;border-left:0;border-right:1px solid var(--line);padding-right:6px;padding-left:max(6px,env(safe-area-inset-left))}
 body.land-l #tools{grid-column:2;border-left:0;border-right:1px solid var(--line)}
 body.land-l #palette{right:auto;left:100%;margin:0 0 0 6px}
-#stHint b{color:var(--text);font-weight:600}
-#stHint small{font-size:11px}
 #tabs{display:flex;gap:6px;padding:6px 8px;padding-bottom:calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
 #tabs [data-v]{flex:1;height:42px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);display:grid;place-items:center}
 #tabs [data-v] svg{width:21px;height:21px}
 #tabs [data-v].on{background:var(--panel2);color:var(--text);border-color:#3b5163}
-#btnUndoData{border:1px solid var(--line);background:var(--panel2)}
+#btnUndoData{flex:none;border:1px solid var(--line);background:var(--panel2)}
+svg.updn{width:.45em;height:.85em;vertical-align:-.08em;stroke-width:1.3;margin-right:.25em}
 #btnUndoData:disabled{opacity:.35}
 body.sketching #btnUndoData{display:none}
-body.sketching #top,body.sketching #stBar{display:none}
-body.view3d #top,body.view3d #stBar,body.view3d #btnUndoData{display:none}
+body.sketching #top{display:none}
+body.view3d #top{display:none}
 #cv3D{background:#0d161d}.v3bar{position:absolute;top:54px;left:10px;display:flex;gap:6px}.v3bar .btn{background:#162531cc}
 #toast{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:92vw;padding:10px 16px;border-radius:12px;background:#263238;color:#fff;font-weight:600;box-shadow:0 6px 24px #0008;opacity:0;pointer-events:none;transition:.2s;z-index:50;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
@@ -186,14 +177,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 <div id="app">
   <header id="top">
     <button id="btnMenu" class="ico" aria-label="Menu"></button>
-    <div id="title"><div id="svName">WebTopo</div><div id="svStats"></div></div>
+    <div id="title"><div id="svName">WebTopo</div></div>
+    <button id="btnUndoData" class="ico" title="Krok späť" aria-label="Krok späť" disabled></button>
     <button id="devPill" class="pill off"><span class="dot"></span><span id="devName">Pripojiť</span></button>
   </header>
-  <div id="stBar">
-    <button id="stChip">Od <b id="stCur">1.0</b><span class="arr">→</span><b id="stNext">1.1</b><span id="stExt">›</span></button>
-    <button id="btnUndoData" class="ico" title="Krok späť" aria-label="Krok späť" disabled></button>
-    <div id="stHint">3 zhodné zámery<br>= ťah</div>
-  </div>
   <main>
     <section id="vData" class="view active">
       <div id="tblWrap">

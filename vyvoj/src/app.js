@@ -2,12 +2,14 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.17';
+  const APP_VERSION = '1.18';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
   const validName = n => /^[A-Za-z0-9._\-]+$/.test(n);
 
+  // dvojšípka denivelácie ako čiara v hrúbke písma (znak ↕ sa v Androide môže ukázať ako emoji)
+  const UPDN = '<svg class="updn" viewBox="0 0 8 16" aria-label="denivelácia"><path d="M4 2v12M1.5 4.5 4 2l2.5 2.5M1.5 11.5 4 14l2.5-2.5"/></svg>';
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
@@ -780,16 +782,7 @@
   // ============================== vykreslenie ==============================
   function renderAll() { renderHeader(); renderTable(); planView.requestRender(); elevView.requestRender(); if (view3d) view3d.requestRender(); }
   function renderHeader() {
-    const st = WT.stats(sv);
     $('#svName').textContent = sv.name;
-    const rl = WT.relief(sv, geo);
-    $('#svStats').textContent = st.legs + ' ťahov · ' + st.splays + ' bočných · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m';
-    $('#stCur').textContent = sv.cur;
-    $('#stNext').textContent = sv.next;
-    $('#stExt').textContent = sv.ext >= 0 ? '›' : '‹';
-    const lg = sv.log[sv.log.length - 1];
-    $('#stHint').innerHTML = lg ? '<small>posledný zámer</small><br><b>' + WT.fmt(lg.d, 2) + ' m · ' + WT.fmt(+WT.fmtAz(lg.a), 1) + '° · ' + WT.fmt(lg.i, 1) + '°</b>'
-      : (S.legShots ? S.legShots + ' zhodné zámery<br>= ťah' : 'ťahy sa zadávajú<br>ručne');
   }
   function renderDev() {
     applyWake();
@@ -1518,7 +1511,7 @@
     const rows = list.map(s => {
       const st = WT.stats(s);
       const rl = WT.relief(WT.normalizeSurvey(s));
-      return '<div class="svrow' + (s.id === sv.id ? ' on' : '') + '" data-id="' + s.id + '"><div class="t"><b>' + esc(s.name) + '</b><small>' + esc(s.date) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m' + (s.gps ? ' · GPS' : '') + '</small></div>' +
+      return '<div class="svrow' + (s.id === sv.id ? ' on' : '') + '" data-id="' + s.id + '"><div class="t"><b>' + esc(s.name) + '</b><small>' + esc(s.date) + ' · ' + st.legs + ' ťahov · ' + WT.fmt(st.len, 1) + ' m · ' + UPDN + WT.fmt(rl.range, 1) + ' m' + (s.gps ? ' · GPS' : '') + '</small></div>' +
         '<button class="btn sm" data-a="open">Otvoriť</button><button class="btn sm bad" data-a="del">✕</button></div>';
     }).join('');
     const m = modal('Merania', '<div class="svlist">' + rows + '</div>', [
@@ -1702,13 +1695,13 @@
     modal('Ako to funguje', '<div class="help">' +
       '<p><b>Pripojenie.</b> Ťukni na <i>Pripojiť</i> vpravo hore. DistoX2 najprv spáruj v systéme (PIN 0000), BLE prístroje nie. Prístroj vyberieš len prvýkrát; po výpadku aj po spustení appky sa pripája sám. Funguje v Chrome na Androide; iPhone nemá Web Serial ani Web Bluetooth.</p>' +
       '<p><b>Zámery.</b> Každý zámer ide z aktuálnej stanice (Od). Tri zhodné zámery za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní.</p>' +
-      '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na pásik „Od → Do“: nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
-      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný riadok je nový zámer zadaný ručne. ↶ vráti posledný krok v dátach.</p>' +
+      '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
+      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: vyplň a ťukni na +. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. ⌖ dá aktívny bod do stredu a ukáže celý polygón.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
       '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) počiatočnej stanice. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
-      '<p><b>3D.</b> Štvrtá záložka: ťahanie otáča, dva prsty približujú, dvojité ťuknutie ukáže celé. ↕ v hlavičke je denivelácia.</p>' +
+      '<p><b>3D.</b> Štvrtá záložka: ťahanie otáča, dva prsty približujú, dvojité ťuknutie ukáže celé. Hore je dĺžka a denivelácia (' + UPDN + '), pod ňou výška nad a pod počiatočnou stanicou.</p>' +
       '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky merania sa po každom zámere ukážu v 3D modeli, každé napojené na bod modelu, na stanicu iného merania (pri založení, vo Vlastnostiach merania alebo ťuknutím v Lochu) alebo podľa GPS počiatočnej stanice.</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom zámere; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
@@ -1879,7 +1872,16 @@
       c.fillStyle = '#c8d6df'; c.font = '12px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText(WT.fmt(sl, sl < 1 ? 1 : 0) + ' m', x0 + px / 2, y0 - 10); c.textAlign = 'left';
       const rl = WT.relief(sv, geo), st = WT.stats(sv);
       c.fillStyle = '#e8eef2'; c.font = '13px system-ui,sans-serif'; c.textBaseline = 'top';
-      c.fillText(sv.name + ' · ' + WT.fmt(st.len, 1) + ' m · ↕ ' + WT.fmt(rl.range, 1) + ' m', 12, 12);
+      // dvojšípka kreslená čiarou v hrúbke písma (znak ↕ sa v Androide môže ukázať ako emoji)
+      const t1 = sv.name + ' · ' + WT.fmt(st.len, 1) + ' m · ', w1 = c.measureText(t1).width;
+      c.fillText(t1, 12, 12);
+      const ax = 12 + w1 + 3, ay0 = 14.5, ay1 = 24.5, hw = 2.1;
+      c.strokeStyle = '#e8eef2'; c.lineWidth = 1.1; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath();
+      c.moveTo(ax, ay0); c.lineTo(ax, ay1);
+      c.moveTo(ax - hw, ay0 + hw); c.lineTo(ax, ay0); c.lineTo(ax + hw, ay0 + hw);
+      c.moveTo(ax - hw, ay1 - hw); c.lineTo(ax, ay1); c.lineTo(ax + hw, ay1 - hw);
+      c.stroke();
+      c.fillText(WT.fmt(rl.range, 1) + ' m', ax + 6.5, 12);
       c.fillStyle = '#8aa0b0'; c.fillText('+' + WT.fmt(rl.up, 1) + ' / −' + WT.fmt(-rl.down, 1) + ' m od ' + sv.start, 12, 30);
       c.textBaseline = 'alphabetic';
     }
@@ -1928,7 +1930,6 @@
     orient();
     $('#btnMenu').onclick = menuDialog;
     $('#devPill').onclick = deviceDialog;
-    $('#stChip').onclick = stationDialog;
     // tabuľka: klik = označiť, šípka = menu, dvojklik / dlhé podržanie na hodnote = priama úprava
     const tb = $('#tbody');
     let lp = null, lastTap = null;
