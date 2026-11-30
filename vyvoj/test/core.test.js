@@ -396,6 +396,12 @@ ok('sken profilu: zámery sa nespájajú do ťahu', () => {
   assert.strictEqual(s.shots.filter(x => x.to).length, 1);
 });
 
+ok('dátum z textu (Vlastnosti merania)', () => {
+  assert.deepStrictEqual(['2026-12-01', '2026.12.1', '2026/1/31', '1. 12. 2026', '01.12.2026', ' 29.2.2028 '].map(WT.parseDate),
+    ['2026-12-01', '2026-12-01', '2026-01-31', '2026-12-01', '2026-12-01', '2028-02-29']);
+  assert.deepStrictEqual(['', '2026-13-01', '31.11.2026', '29.2.2026', '12/01/2026', 'zajtra'].map(WT.parseDate), [null, null, null, null, null, null]);
+});
+
 // ---------------- kalibrácia DistoX ----------------
 // Surové kalibračné dáta z testov SexyTopo (CalibrationCalculatorTest.java). Referenčné výsledky dal
 // pôvodný Java kód SexyTopo (CalibAlgorithm.java, preklad Heebovho C# z PocketTopo) na týchto dátach;

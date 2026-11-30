@@ -15,6 +15,17 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const pad2 = n => (n < 10 ? '0' : '') + n;
   function isoDate(ms) { const d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  // dátum z textu: 2026-12-01, 2026.12.01, 2026/12/01 alebo 1. 12. 2026 → '2026-12-01'; neplatný → null
+  function parseDate(v) {
+    const t = String(v || '').trim().replace(/\s+/g, '');
+    let m = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(t), y, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+    else return null;
+    const D = new Date(Date.UTC(y, mo - 1, d));
+    if (D.getUTCFullYear() !== y || D.getUTCMonth() !== mo - 1 || D.getUTCDate() !== d) return null;
+    return y + '-' + pad2(mo) + '-' + pad2(d);
+  }
   function fmt(v, n) {
     const f = Math.pow(10, n);
     let r = Math.round(v * f) / f;
@@ -1190,7 +1201,7 @@
 
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
-    norm360, uid, isoDate, fmt, fmtAz, hex,
+    norm360, uid, isoDate, parseDate, fmt, fmtAz, hex,
     distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeCavway, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,

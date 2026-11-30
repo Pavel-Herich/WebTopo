@@ -109,7 +109,8 @@ body.sketching #btnUndoData{display:none}
 body.sketching #top{display:none}
 body.view3d #top{display:none}
 #cv3D{background:#0d161d}
-body.view3d #tools{display:flex}
+body.view3d #tools{display:flex;justify-content:flex-start;column-gap:max(4px,calc((100% - 304px) / 7))}
+body.view3d #tZin{margin-left:auto}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
 body.land.view3d #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
@@ -150,7 +151,6 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-colo
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
 .grid2>label{min-width:0}
 select{text-overflow:ellipsis}
-input[type=date]{height:42px}
 label.check{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--text)}
 label.check input{width:22px;height:22px;margin:0;flex:none}
 input[type=checkbox],input[type=radio]{flex:none}

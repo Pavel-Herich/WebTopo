@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261201-0002">
+<meta name="build" content="20261201-0008">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -110,7 +110,8 @@ body.sketching #btnUndoData{display:none}
 body.sketching #top{display:none}
 body.view3d #top{display:none}
 #cv3D{background:#0d161d}
-body.view3d #tools{display:flex}
+body.view3d #tools{display:flex;justify-content:flex-start;column-gap:max(4px,calc((100% - 304px) / 7))}
+body.view3d #tZin{margin-left:auto}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
 body.land.view3d #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
@@ -151,7 +152,6 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-colo
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
 .grid2>label{min-width:0}
 select{text-overflow:ellipsis}
-input[type=date]{height:42px}
 label.check{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--text)}
 label.check input{width:22px;height:22px;margin:0;flex:none}
 input[type=checkbox],input[type=radio]{flex:none}
@@ -233,6 +233,17 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const pad2 = n => (n < 10 ? '0' : '') + n;
   function isoDate(ms) { const d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  // dátum z textu: 2026-12-01, 2026.12.01, 2026/12/01 alebo 1. 12. 2026 → '2026-12-01'; neplatný → null
+  function parseDate(v) {
+    const t = String(v || '').trim().replace(/\s+/g, '');
+    let m = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(t), y, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+    else return null;
+    const D = new Date(Date.UTC(y, mo - 1, d));
+    if (D.getUTCFullYear() !== y || D.getUTCMonth() !== mo - 1 || D.getUTCDate() !== d) return null;
+    return y + '-' + pad2(mo) + '-' + pad2(d);
+  }
   function fmt(v, n) {
     const f = Math.pow(10, n);
     let r = Math.round(v * f) / f;
@@ -1408,7 +1419,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
-    norm360, uid, isoDate, fmt, fmtAz, hex,
+    norm360, uid, isoDate, parseDate, fmt, fmtAz, hex,
     distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeCavway, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
@@ -1426,7 +1437,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.20';
+  const APP_VERSION = '1.21';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -2897,7 +2908,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function surveyProps() {
     const f = sv.fix || {};
     const body = '<label>Názov<input id="pName" value="' + esc(sv.name) + '"></label>' +
-      '<label>Dátum<input id="pDate" type="date" value="' + esc(sv.date) + '"></label>' +
+      '<label>Dátum <small>(2026-12-01 alebo 1. 12. 2026)</small><input id="pDate" autocomplete="off" spellcheck="false" value="' + esc(sv.date) + '"></label>' +
       '<div class="grid2"><label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
@@ -2920,7 +2931,9 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         const decl = num(g('#pDecl') || '0');
         if (!isFinite(decl)) throw new Error('Deklinácia musí byť číslo');
         if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
-        sv.name = g('#pName') || sv.name; sv.date = g('#pDate') || sv.date; sv.decl = decl;
+        const date = g('#pDate') ? WT.parseDate(g('#pDate')) : sv.date;
+        if (!date) throw new Error('Dátum zadaj ako 2026-12-01 alebo 1. 12. 2026');
+        sv.name = g('#pName') || sv.name; sv.date = date; sv.decl = decl;
         sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value; sv.attach = g('#pAttach');
         sv.gps = gw.get(); gw.stop();
         if (g('#fxSt')) {

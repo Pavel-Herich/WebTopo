@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.20';
+  const APP_VERSION = '1.21';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1473,7 +1473,7 @@
   function surveyProps() {
     const f = sv.fix || {};
     const body = '<label>Názov<input id="pName" value="' + esc(sv.name) + '"></label>' +
-      '<label>Dátum<input id="pDate" type="date" value="' + esc(sv.date) + '"></label>' +
+      '<label>Dátum <small>(2026-12-01 alebo 1. 12. 2026)</small><input id="pDate" autocomplete="off" spellcheck="false" value="' + esc(sv.date) + '"></label>' +
       '<div class="grid2"><label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
@@ -1496,7 +1496,9 @@
         const decl = num(g('#pDecl') || '0');
         if (!isFinite(decl)) throw new Error('Deklinácia musí byť číslo');
         if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
-        sv.name = g('#pName') || sv.name; sv.date = g('#pDate') || sv.date; sv.decl = decl;
+        const date = g('#pDate') ? WT.parseDate(g('#pDate')) : sv.date;
+        if (!date) throw new Error('Dátum zadaj ako 2026-12-01 alebo 1. 12. 2026');
+        sv.name = g('#pName') || sv.name; sv.date = date; sv.decl = decl;
         sv.team = g('#pTeam'); sv.start = g('#pStart') || sv.start; sv.comment = el.querySelector('#pCom').value; sv.attach = g('#pAttach');
         sv.gps = gw.get(); gw.stop();
         if (g('#fxSt')) {
