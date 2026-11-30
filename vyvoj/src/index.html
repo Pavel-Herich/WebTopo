@@ -108,7 +108,12 @@ svg.updn{width:.45em;height:.85em;vertical-align:-.08em;stroke-width:1.3;margin-
 body.sketching #btnUndoData{display:none}
 body.sketching #top{display:none}
 body.view3d #top{display:none}
-#cv3D{background:#0d161d}.v3bar{position:absolute;top:54px;left:10px;display:flex;gap:6px}.v3bar .btn{background:#162531cc}
+#cv3D{background:#0d161d}
+body.view3d #tools{display:flex}
+body.view3d #tools .ts,body.sketching #tools .t3{display:none}
+#tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
+body.land.view3d #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
+body.land #tools .tb.tx{grid-column:span 2;width:auto;padding:0 4px}
 #toast{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:92vw;padding:10px 16px;border-radius:12px;background:#263238;color:#fff;font-weight:600;box-shadow:0 6px 24px #0008;opacity:0;pointer-events:none;transition:.2s;z-index:50;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.ok{background:#2e7d32}#toast.bad{background:#c62828}
@@ -198,7 +203,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     </section>
     <section id="vPlan" class="view"><canvas id="cvPlan"></canvas></section>
     <section id="vElev" class="view"><canvas id="cvElev"></canvas></section>
-    <section id="v3D" class="view"><canvas id="cv3D"></canvas><div class="v3bar"><button class="btn sm" id="v3Top">Pôdorys</button><button class="btn sm" id="v3Side">Bokom</button><button class="btn sm" id="v3Fit">Celé</button></div></section>
+    <section id="v3D" class="view"><canvas id="cv3D"></canvas></section>
   </main>
   <div id="tools"></div>
   <nav id="tabs">
