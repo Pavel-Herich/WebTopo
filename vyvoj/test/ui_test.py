@@ -599,11 +599,28 @@ with sync_playwright() as p:
     lg = [x for x in live['surveys'] if x['id'] == live['current']][0]['gps']
     check('GPS ide Lochu (výška nad morom)', lg and lg['lat'] == 49.08123 and abs(lg['h'] - 735.4) < 1e-6 and lg['acc'] == 6 and lg['st'] == '1', lg)
     th = page.evaluate('WT.toTherion(WTapp.survey)')
-    check('GPS v .th ako poznámka a návrh fixu', '# GPS stanice 1 (telefón, WGS 84): 49.081230° s. š., 19.601230° v. d., 735.4 m n. m.' in th and '#   fix 1 19.6012300 49.0812300 735.4' in th, [l for l in th.splitlines() if 'GPS' in l or 'fix' in l])
+    check('GPS v .th: poznámka a fix v cs long-lat', '# GPS stanice 1 (telefón, WGS 84): 49.081230° s. š., 19.601230° v. d., 735.4 m n. m.' in th and '  cs long-lat\n  fix 1 19.60123 49.08123 735.4' in th, [l for l in th.splitlines() if 'GPS' in l or 'fix' in l or 'cs' in l])
     page.click('#btnMenu'); page.click('.sheet .btn:text-is("Vlastnosti merania…")')
     check('Vlastnosti merania ukazujú GPS', '±6 m' in page.inner_text('#gpsTxt'), page.inner_text('#gpsTxt'))
-    page.click('#gpsDel'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
-    check('GPS sa dá zmazať', page.evaluate('WTapp.survey.gps') is None)
+    fx = page.evaluate("['#fxCs', '#fxSt', '#fxX', '#fxY', '#fxZ', '#fxXt'].map(k => { const e = document.querySelector(k); return e.value != null && e.tagName !== 'SPAN' ? e.value : e.textContent; })")
+    check('GPS v tabuľke fixu (WGS 84)', fx == ['long-lat', '1', '19.60123', '49.08123', '735.4', 'Zem. dĺžka [°]'] and page.evaluate("document.querySelector('#fxBox').open"), fx)
+    # šírky polí: nič nepresahuje svoj stĺpec ani okno, stĺpce rovnako široké
+    lay = page.evaluate('''(() => { const sh = document.querySelector('.modal:last-child .sheet').getBoundingClientRect(), bad = [];
+      for (const i of document.querySelectorAll('.modal:last-child .sh-b input, .modal:last-child .sh-b select, .modal:last-child .sh-b textarea')) {
+        const r = i.getBoundingClientRect(), l = (i.closest('label') || i.parentElement).getBoundingClientRect();
+        if (r.right > l.right + 0.5 || r.left < l.left - 0.5 || r.right > sh.right) bad.push(i.id); }
+      for (const g of document.querySelectorAll('.modal:last-child .grid2')) { const w = [...g.children].map(c => Math.round(c.getBoundingClientRect().width)); if (Math.max(...w) - Math.min(...w) > 1) bad.push('grid ' + w); }
+      return bad; })()''')
+    check('Vlastnosti merania: polia sa neprekrývajú', lay == [], lay)
+    page.click('#gpsDel')
+    check('zmazanie GPS vymaže aj fix z GPS', page.evaluate("document.querySelector('#fxSt').value") == '')
+    page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
+    check('GPS sa dá zmazať', page.evaluate('WTapp.survey.gps') is None and page.evaluate('WTapp.survey.fix') is None)
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Nastavenia…")'); page.wait_for_timeout(200)
+    cw = page.evaluate("[...document.querySelectorAll('.modal:last-child input[type=checkbox]')].map(e => Math.round(e.getBoundingClientRect().width))")
+    check('Nastavenia: zaškrtávacie polia sa nezmenšia ani pri dlhom texte', cw and min(cw) >= 20, cw)
+    page.click('.modal:last-child .sheet .x')
+    check('dvojité ťuknutie nezväčší stránku (touch-action)', page.evaluate("[document.documentElement, document.querySelector('#tools'), document.querySelector('#tabs button')].every(e => getComputedStyle(e).touchAction === 'manipulation')"))
     # --- Cavway X1 (Web Bluetooth, NUS, 64-bajtové pakety ako v TopoDroide) ---
     page.evaluate("__bleDev.name = 'CavwayX1-0042'")
     page.click('#devPill'); page.check('input[name=dt][value=cavway]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')

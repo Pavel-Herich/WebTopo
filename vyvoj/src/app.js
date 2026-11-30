@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.18';
+  const APP_VERSION = '1.19';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1479,10 +1479,15 @@
       '<label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
       '<label>Napojenie v Lochu: kde je počiatočná stanica <small>(bod modelu 25@hlavna alebo stanica iného merania 12@Názov merania; dá sa vybrať aj ťuknutím v Lochu, alebo GPS)</small><input id="pAttach" autocapitalize="off" spellcheck="false" value="' + esc(sv.attach || '') + '"></label>' +
       gpsBlock(sv.gps) +
-      '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>' +
-      '<details' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary><div class="grid2">' +
-      '<label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label><label>X<input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
-      '<label>Y<input id="fxY" inputmode="decimal" value="' + esc(f.y == null ? '' : f.y) + '"></label><label>Z<input id="fxZ" inputmode="decimal" value="' + esc(f.z == null ? '' : f.z) + '"></label></div></details>';
+      '<details id="fxBox"' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary>' +
+      '<p class="note">Odčítaná GPS sa sem zapíše sama (WGS 84, cs long-lat). Ak meranie v Therione napájaš na existujúci polygón, fix vymaž – GPS z telefónu má presnosť len niekoľko metrov.</p>' +
+      '<label>Súradnicový systém<select id="fxCs"><option value="">bez cs (súradnice ako sú)</option><option value="long-lat">WGS 84 – cs long-lat</option><option value="EPSG:5514">S-JTSK – cs EPSG:5514</option></select></label>' +
+      '<div class="grid2"><label>Stanica<input id="fxSt" autocapitalize="off" value="' + esc(f.st || '') + '"></label>' +
+      '<label><span id="fxZt">Z</span><input id="fxZ" inputmode="decimal" value="' + esc(f.z == null ? '' : f.z) + '"></label>' +
+      '<label><span id="fxXt">X</span><input id="fxX" inputmode="decimal" value="' + esc(f.x == null ? '' : f.x) + '"></label>' +
+      '<label><span id="fxYt">Y</span><input id="fxY" inputmode="decimal" value="' + esc(f.y == null ? '' : f.y) + '"></label></div>' +
+      '<button type="button" class="btn sm" id="fxDel">Vymazať fix</button></details>' +
+      '<label>Poznámka<textarea id="pCom" rows="2">' + esc(sv.comment) + '</textarea></label>';
     let gw = null;
     const pm = modal('Vlastnosti merania', body, [
       { label: 'Zrušiť' },
@@ -1496,13 +1501,34 @@
         sv.gps = gw.get(); gw.stop();
         if (g('#fxSt')) {
           const x = num(g('#fxX')), y = num(g('#fxY')), z = num(g('#fxZ'));
-          if (![x, y, z].every(isFinite)) throw new Error('Súradnice fixu musia byť čísla');
+          if (![x, y, z].every(v => isFinite(v) && g('#fxX') !== '' && g('#fxY') !== '' && g('#fxZ') !== '')) throw new Error('Doplň súradnice fixu (čísla), alebo fix vymaž');
           sv.fix = { st: g('#fxSt'), x, y, z };
+          if (g('#fxCs')) sv.fix.cs = g('#fxCs');
         } else sv.fix = null;
         changed(true);
       } }
     ], { onClose: () => gw && gw.stop() });
-    gw = gpsWidget(pm.el, sv.gps, () => pm.el.querySelector('#pStart').value.trim() || sv.start);
+    // fix: popisy podľa súradnicového systému; odčítaná GPS sa zapíše do fixu
+    const q = k => pm.el.querySelector(k);
+    q('#fxCs').value = f.cs || '';
+    const syncFx = () => {
+      const ll = q('#fxCs').value === 'long-lat';
+      q('#fxXt').textContent = ll ? 'Zem. dĺžka [°]' : 'X'; q('#fxYt').textContent = ll ? 'Zem. šírka [°]' : 'Y'; q('#fxZt').textContent = ll ? 'Výška n. m. [m]' : 'Z';
+    };
+    const fillFix = g => {
+      const x = WT.gpsToFix(g);
+      q('#fxCs').value = 'long-lat'; q('#fxSt').value = x.st; q('#fxX').value = x.x; q('#fxY').value = x.y; q('#fxZ').value = x.z == null ? '' : x.z;
+      q('#fxBox').open = true; syncFx();
+    };
+    q('#fxCs').onchange = syncFx;
+    q('#fxDel').onclick = () => { for (const k of ['#fxSt', '#fxX', '#fxY', '#fxZ']) q(k).value = ''; q('#fxCs').value = ''; syncFx(); };
+    syncFx();
+    gw = gpsWidget(pm.el, sv.gps, () => q('#pStart').value.trim() || sv.start, g => {
+      if (g) fillFix(g);
+      else if (q('#fxCs').value === 'long-lat') q('#fxDel').onclick();
+    });
+    // staršie meranie s GPS a bez fixu (a bez napojenia na bod): fix z uloženej GPS
+    if (sv.gps && !sv.fix && !sv.attach) fillFix(Object.assign({}, sv.gps, { st: sv.gps.st || sv.start }));
   }
 
   async function surveysDialog() {
@@ -1546,6 +1572,8 @@
         const s = WT.newSurvey(el.querySelector('#nName').value.trim() || 'Meranie');
         WT.setCurrent(s, st); s.start = st; s.attach = el.querySelector('#nAttach').value.trim();
         s.gps = gw.get(); gw.stop();
+        // GPS ide aj do fixu pre Therion, ak meranie nie je napojené na bod modelu ani na iné meranie
+        if (s.gps && !s.attach) { const fx = WT.gpsToFix(s.gps); if (fx.z != null) s.fix = fx; }
         await openSurvey(s, true);
       } }
     ], { onClose: () => gw && gw.stop() });
@@ -1563,7 +1591,7 @@
   const gpsBlock = g => '<div class="gpsbox"><b>GPS počiatočnej stanice</b><p id="gpsTxt" class="note">' + esc(gpsText(g)) + '</p>' +
     '<div class="row gap"><button type="button" class="btn sm" id="gpsGo">' + (g ? 'Odčítať znova' : 'Odčítať GPS') + '</button>' +
     '<button type="button" class="btn sm" id="gpsDel"' + (g ? '' : ' hidden') + '>Zmazať GPS</button></div></div>';
-  function gpsWidget(el, initial, stName) {
+  function gpsWidget(el, initial, stName, onChange) {
     let best = initial || null, prev = null, watch = null, n = 0, t0 = 0, timer = null;
     const txt = el.querySelector('#gpsTxt'), go = el.querySelector('#gpsGo'), del = el.querySelector('#gpsDel');
     const show = () => {
@@ -1582,13 +1610,13 @@
       prev = best; best = null; n = 0; t0 = Date.now();
       watch = navigator.geolocation.watchPosition(pos => {
         n++; const f = WT.gpsFix(pos, navigator.userAgent, stName());
-        if (!best || f.acc <= best.acc) best = f;
+        if (!best || f.acc <= best.acc) { best = f; if (onChange) onChange(best); }
         show();
       }, err => { stop(); toast('GPS: ' + (err.code === 1 ? 'prístup k polohe nie je povolený' : err.message || 'poloha nie je k dispozícii'), 'bad'); },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
       go.textContent = 'Hotovo'; timer = setInterval(show, 1000); show();
     };
-    del.onclick = () => { stop(); best = null; prev = null; go.textContent = 'Odčítať GPS'; show(); };
+    del.onclick = () => { stop(); best = null; prev = null; go.textContent = 'Odčítať GPS'; show(); if (onChange) onChange(null); };
     show();
     return { get: () => { if (watch != null && !best) best = prev; if (best) best.st = stName(); return best; }, stop };
   }

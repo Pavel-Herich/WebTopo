@@ -65,7 +65,8 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 
 - Ukladá sa v medzinárodnom systéme **WGS 84**: zemepisná šírka a dĺžka, presnosť a výška. Android dáva výšku nad elipsoidom, WebTopo ju prepočíta na výšku nad morom geoidom EGM96 (tá istá tabuľka ako v Lochu, od Bpv sa líši oveľa menej, než je chyba výšky z GPS).
 - GPS patrí k počiatočnej stanici. Loch z neho vypočíta S-JTSK a meranie tam napojí, ak nemá napojenie na bod. Výšku vezme z terénu, ak je v Lochu načítaný, inak z GPS. Napojenie na bod v jaskyni má prednosť.
-- Do exportu .th ide GPS ako poznámka a návrh fixu (`cs long-lat`, `fix 1 dĺžka šírka výška`), zakomentovaný. Ako fix ho použi len vtedy, keď meranie nenadväzuje na existujúci polygón.
+- **Fix pre Therion z GPS:** odčítaná GPS sa zapíše aj do tabuľky Pevný bod (fix) vo Vlastnostiach merania: súradnicový systém WGS 84 (`cs long-lat`), zemepisná dĺžka, šírka a výška nad morom. Pri novom meraní sa fix vytvorí sám, ak nie je vyplnené Napojenie v Lochu. Do .th ide ako `centreline` / `cs long-lat` / `fix 1 dĺžka šírka výška`. Ak meranie v Therione napájaš na existujúci polygón, fix vymaž (tlačidlo Vymazať fix): GPS z telefónu má presnosť niekoľko metrov. Ručný fix môže byť aj v S-JTSK (`cs EPSG:5514`) alebo bez súradnicového systému. Bez fixu ide GPS do .th len ako zakomentovaný návrh. Export PocketTopo .txt fix v stupňoch vynechá (formát nepozná súradnicový systém).
+- Dvojité ťuknutie (panel nástrojov, tabuľka) stránku nezväčší (`touch-action: manipulation`).
 
 ## Práca v jaskyni
 
@@ -97,7 +98,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 37 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS).
-- `test/ui_test.py`: 115 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 120 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

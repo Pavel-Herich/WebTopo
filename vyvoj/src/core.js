@@ -626,17 +626,26 @@
   }
   const cleanComment = c => String(c || '').replace(/[\r\n]+/g, ' ').trim();
 
+  // fix pre Therion z GPS telefónu: WGS 84 (cs long-lat), x = zemepisná dĺžka, y = šírka, z = výška nad morom
+  function gpsToFix(g) {
+    const h = gpsSeaLevel(g);
+    return { st: g.st, cs: 'long-lat', x: +g.lon.toFixed(7), y: +g.lat.toFixed(7), z: h == null ? null : +h.toFixed(1) };
+  }
+  const fixOk = f => !!(f && f.st && [f.x, f.y, f.z].every(v => v !== null && v !== '' && isFinite(+v)));
   function toTherion(s) {
     const L = ['encoding  utf-8', '# ' + s.name + ' – export WebTopo ' + isoDate(Date.now())];
     if (s.comment) L.push('# ' + cleanComment(s.comment));
+    const fx = fixOk(s.fix) ? s.fix : null;
     if (s.gps) {
       const h = gpsSeaLevel(s.gps);
       L.push('# GPS stanice ' + s.gps.st + ' (telefón, WGS 84): ' + fmtLatLon(s.gps) + (h == null ? '' : ', ' + fmt(h, 1) + ' m n. m. (EGM96 ≈ Bpv)') +
         ', presnosť ±' + fmt(s.gps.acc, 0) + ' m, ' + new Date(s.gps.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
-      L.push('# Ako fix pre Therion (len ak nie je napojené na existujúci polygón):', '#   cs long-lat', '#   fix ' + s.gps.st + ' ' + s.gps.lon.toFixed(7) + ' ' + s.gps.lat.toFixed(7) + ' ' + (h == null ? '<výška>' : fmt(h, 1)));
+      if (!fx) L.push('# Ako fix pre Therion (len ak nie je napojené na existujúci polygón):', '#   cs long-lat', '#   fix ' + s.gps.st + ' ' + s.gps.lon.toFixed(7) + ' ' + s.gps.lat.toFixed(7) + ' ' + (h == null ? '<výška>' : fmt(h, 1)));
     }
-    if (s.fix && s.fix.st) {
-      L.push('', 'centreline', '  fix ' + s.fix.st + ' ' + s.fix.x + ' ' + s.fix.y + ' ' + s.fix.z, 'endcentreline');
+    if (fx) {
+      L.push('', 'centreline');
+      if (fx.cs) L.push('  cs ' + fx.cs);
+      L.push('  fix ' + fx.st + ' ' + fx.x + ' ' + fx.y + ' ' + fx.z, 'endcentreline');
     }
     for (const g of dateGroups(s)) {
       L.push('', 'centreline', '  date ' + g.date.replace(/-/g, '.'));
@@ -660,7 +669,7 @@
   // Rovnaký formát ako "Export Therion" z PocketTopo (xtherion ho vie importovať do .th aj .xvi).
   function toPocketTopo(s) {
     const geo = compute(s), L = [];
-    if (s.fix && s.fix.st) L.push('FIX', [s.fix.st, fmt(+s.fix.x, 3), fmt(+s.fix.y, 3), fmt(+s.fix.z, 3)].join('\t'));
+    if (fixOk(s.fix) && s.fix.cs !== 'long-lat') L.push('FIX', [s.fix.st, fmt(+s.fix.x, 3), fmt(+s.fix.y, 3), fmt(+s.fix.z, 3)].join('\t'));
     for (const g of dateGroups(s)) {
       L.push('TRIP', 'DATE ' + g.date + ' ', 'DECLINATION     ' + fmt(+s.decl || 0, 2), 'DATA');
       for (const sh of g.shots) L.push([sh.from, sh.to || '', fmtAz(sh.a), fmt(sh.i, 2), fmt(sh.d, 3), sh.ext >= 0 ? '>' : '<'].join('\t'));
@@ -1186,7 +1195,7 @@
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
-    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, altRefOf, fmtLatLon,
+    compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
     toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth

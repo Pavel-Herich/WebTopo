@@ -346,6 +346,17 @@ ok('Denivelácia a GPS počiatočnej stanice', () => {
   assert(th.includes('# GPS stanice 1 (telefón, WGS 84): 49.080000° s. š., 19.600000° v. d., 780.0 m n. m. (EGM96 ≈ Bpv), presnosť ±4 m'), th);
   assert(th.includes('#   cs long-lat') && th.includes('#   fix 1 19.6000000 49.0800000 780.0'));
   assert(!/^\s*fix /m.test(th) && !/^\s*cs /m.test(th), 'fix a cs len ako poznámka');
+  // GPS zapísaná do fixu: platný fix v long-lat, bez zakomentovaného návrhu; PocketTopo ho nedostane (nepozná cs)
+  s.fix = WT.gpsToFix(gi);
+  assert.deepStrictEqual(s.fix, { st: '1', cs: 'long-lat', x: 19.6, y: 49.08, z: 780 });
+  const th2 = WT.toTherion(s);
+  assert(/\ncentreline\n  cs long-lat\n  fix 1 19.6 49.08 780\nendcentreline/.test(th2), th2);
+  assert(!th2.includes('#   fix') && th2.includes('# GPS stanice 1'));
+  assert(!/^FIX/m.test(WT.toPocketTopo(s)));
+  s.fix = { st: '1', cs: 'EPSG:5514', x: -401234.5, y: -1201234.5, z: 780 };
+  assert(/  cs EPSG:5514\n  fix 1 -401234.5 -1201234.5 780/.test(WT.toTherion(s)) && /^FIX\r?\n1\t-401234\.500/m.test(WT.toPocketTopo(s)));
+  s.fix = { st: '1', x: 1, y: 2, z: null };
+  assert(!/^\s*fix /m.test(WT.toTherion(s)), 'neúplný fix sa nevypíše');
 });
 
 // paket Cavway X1 podľa CavwayData (TopoDroid): dĺžka v mm (3 bajty), uhly v 1/65536 kruhu
