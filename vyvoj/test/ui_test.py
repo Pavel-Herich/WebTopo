@@ -250,7 +250,8 @@ with sync_playwright() as p:
     r = page.evaluate("""(() => { const v = WTapp.planView(), g = WTapp.geo, P = g.pos.get(WTapp.survey.cur), q = v.xy(P);
         const pts = [...g.pos.values()].filter(Q => Q.comp === P.comp).map(Q => { const r = v.xy(Q); return [v.sx(r[0]), v.sy(r[1])]; });
         return { c: [v.sx(q[0]) - v.W / 2, v.sy(q[1]) - v.H / 2], inside: pts.every(p => p[0] >= 0 && p[0] <= v.W && p[1] >= 0 && p[1] <= v.H), s: v.v.s }; })()""")
-    check('terčík: aktívny bod v strede a celý polygón na obrazovke', abs(r['c'][0]) < 1 and abs(r['c'][1]) < 1 and r['inside'] and r['s'] < 400, r)
+    check('terčík: aktívny bod v strede, priblíženie ostane', abs(r['c'][0]) < 1 and abs(r['c'][1]) < 1 and r['s'] == 400, r)
+    page.click('#tFit'); page.wait_for_timeout(150)
     page.screenshot(path=f'{OUT}/04d_tercik.png')
     exts0 = page.evaluate("WTapp.survey.shots.filter(x => x.to).map(x => x.ext)")
     check('automatické rozvinutie podľa azimutu (1→2 263° ‹)', exts0[0] == -1, exts0)
@@ -594,8 +595,9 @@ with sync_playwright() as p:
     check('3D: celé má ikonu ako v náčrte', '<svg' in page.inner_html('#tFit') and page.inner_text('#tFit').strip() == '')
     s0 = page.evaluate('WTapp.view3d().scale'); page.click('#tZin'); s1 = page.evaluate('WTapp.view3d().scale'); page.click('#tZout'); s2 = page.evaluate('WTapp.view3d().scale')
     check('3D: + a − približujú a odďaľujú', abs(s1 / s0 - 1.5) < 1e-9 and abs(s2 - s0) < 1e-9, (s0, s1, s2))
+    page.click('#tZin'); s3 = page.evaluate('WTapp.view3d().scale')
     page.click('#tCenter'); c3 = page.evaluate('(() => { const v = WTapp.view3d(), P = WTapp.geo.pos.get(WTapp.survey.cur); return [v.ctr[0] - P.x, v.ctr[1] - P.y, v.ctr[2] - P.z, v.pan[0], v.pan[1]]; })()')
-    check('3D: vycentruje na aktuálnu stanicu', all(abs(x) < 1e-9 for x in c3), c3)
+    check('3D: vycentruje na aktuálnu stanicu, priblíženie ostane', all(abs(x) < 1e-9 for x in c3) and page.evaluate('WTapp.view3d().scale') == s3, c3)
     sb = page.evaluate('''(() => { const c = document.querySelector('#cv3D'), r = devicePixelRatio, h = c.height / r, d = c.getContext('2d').getImageData(Math.round(16 * r), Math.round((h - 16) * r), 1, 1).data; return [d[0], d[1], d[2]]; })()''')
     check('3D: mierka vľavo dole ako v náčrte, svetlá na tmavom', sb[0] > 150 and sb[2] > 150, sb)
     page.click('#t3Top'); page.wait_for_timeout(200)

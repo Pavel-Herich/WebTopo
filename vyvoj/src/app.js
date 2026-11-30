@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.21';
+  const APP_VERSION = '1.22';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -939,20 +939,12 @@
       this.v = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.max(2, Math.min(400, s)) };
       this.requestRender();
     }
+    // na aktuálnu stanicu, priblíženie ostane
     center() {
       const P = geo && geo.pos.get(sv.cur);
-      if (!P) return this.fit();
+      if (!P || !this.v) return this.fit();
       const q = this.xy(P);
-      let mx = 0, my = 0;
-      for (const [, Q] of geo.pos) {
-        if (Q.comp !== P.comp) continue;
-        const r = this.xy(Q);
-        mx = Math.max(mx, Math.abs(r[0] - q[0])); my = Math.max(my, Math.abs(r[1] - q[1]));
-      }
-      const m = 34, fx = mx > 1e-6 ? (this.W / 2 - m) / mx : Infinity, fy = my > 1e-6 ? (this.H / 2 - m) / my : Infinity;
-      let s = Math.min(fx, fy);
-      if (!isFinite(s)) s = Math.max(this.v.s, 20);
-      this.v = { cx: q[0], cy: q[1], s: Math.max(0.5, Math.min(400, s)) };
+      this.v.cx = q[0]; this.v.cy = q[1];
       this.requestRender();
     }
     follow() {
@@ -1829,17 +1821,11 @@
       this.scale *= f; this.requestRender();
     }
     preset(yaw, pitch) { this.yaw = yaw; this.pitch = pitch; this.fit(); }
-    // na aktuálnu stanicu, mierka tak, aby sa okolo nej zmestila celá hlavná časť (ako v náčrte)
+    // na aktuálnu stanicu, priblíženie ostane (ako v náčrte)
     center() {
       const P = geo && geo.pos.get(sv.cur);
-      if (!P || !this.W) return this.fit();
+      if (!P || !this.W || !this.scale) return this.fit();
       this.ctr = [P.x, P.y, P.z]; this.pan = [0, 0];
-      let mx = 0, my = 0;
-      const o = this.proj(this.ctr);
-      for (const [, p] of this.data().st) { const q = this.proj(p); mx = Math.max(mx, Math.abs(q[0] - o[0]) / this.scale); my = Math.max(my, Math.abs(q[1] - o[1]) / this.scale); }
-      const m = 34, fx = mx > 1e-6 ? (this.W / 2 - m) / mx : Infinity, fy = my > 1e-6 ? (this.H / 2 - m - 20) / my : Infinity;
-      const s = Math.min(fx, fy);
-      if (isFinite(s) && s > 0) this.scale = s;
       this.requestRender();
     }
     // body hlavnej časti (spojenej s počiatočnou stanicou)
