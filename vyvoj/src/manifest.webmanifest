@@ -1,7 +1,7 @@
 {
   "name": "WebTopo – bezpapierové mapovanie jaskýň",
   "short_name": "WebTopo",
-  "description": "Zber meraní z DistoX / BLE prístrojov, náčrt pôdorysu a rozvinutého rezu, export do Therionu.",
+  "description": "A simple cave surveying tool – zámery z DistoX a BLE prístrojov, náčrt pôdorysu a rozvinutého rezu, export do Therionu.",
   "lang": "sk",
   "start_url": "./",
   "scope": "./",

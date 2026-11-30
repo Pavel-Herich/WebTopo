@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.13';
+  const APP_VERSION = '1.14';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1971,6 +1971,12 @@
     }
   }
 
+  // spúšťacia obrazovka: aspoň 1 s, potom zmizne (kliky neblokuje)
+  const splashT0 = Date.now();
+  function hideSplash() {
+    const sp = document.getElementById('splash'); if (!sp) return;
+    setTimeout(() => { sp.classList.add('out'); setTimeout(() => sp.remove(), 500); }, Math.max(0, 1000 - (Date.now() - splashT0)));
+  }
   async function start() {
     init();
     let list = [];
@@ -1981,6 +1987,7 @@
     const isNew = !s;
     if (!s) s = WT.newSurvey('Meranie ' + WT.isoDate(Date.now()));
     await openSurvey(s, isNew);
+    hideSplash();
     publishAll();
     if (S.devOK && DEV_TYPES[S.devType] && DEV_TYPES[S.devType].api !== 'none') {
       dev = makeDev(S.devType);

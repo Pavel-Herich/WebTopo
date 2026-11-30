@@ -11,6 +11,8 @@
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+#splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;transition:opacity .45s ease}
+#splash.out{opacity:0}#splash .sp-t{font-size:44px;font-weight:700;letter-spacing:.5px;color:var(--text)}#splash .sp-s{font-size:16px;color:var(--muted);letter-spacing:.3px}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
 button{font:inherit;color:inherit}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -180,6 +182,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 </style>
 </head>
 <body data-font="m">
+<div id="splash" aria-hidden="true"><div class="sp-t">WebTopo</div><div class="sp-s">A simple cave surveying tool</div></div>
 <div id="app">
   <header id="top">
     <button id="btnMenu" class="ico" aria-label="Menu"></button>

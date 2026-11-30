@@ -106,7 +106,11 @@ with sync_playwright() as p:
     page.goto(URL)
     page.wait_for_function('window.WTapp && window.WTapp.survey')
     page.screenshot(path=f'{OUT}/01_prazdny.png')
-    check('štart: prázdny prieskum', page.locator('#empty').is_visible())
+    check('spúšťacia obrazovka: WebTopo a podtitul', page.locator('#splash').count() == 1 and page.inner_text('#splash .sp-t') == 'WebTopo' and page.inner_text('#splash .sp-s') == 'A simple cave surveying tool')
+    page.screenshot(path=f'{OUT}/00_splash.png')
+    page.wait_for_selector('#splash', state='detached', timeout=4000)
+    check('spúšťacia obrazovka zmizne', page.locator('#splash').count() == 0)
+    check('štart: prázdne meranie', page.locator('#empty').is_visible())
 
     # --- DistoX2 cez Web Serial ---
     page.click('#devPill')

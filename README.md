@@ -72,6 +72,7 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 - Hlavička ukazuje počet ťahov, bočných zámerov, dĺžku a **denivelácie** (↕, rozdiel najvyššej a najnižšej stanice). V Menu je aj najvyššie a najnižšie miesto voči počiatočnej stanici.
 - Záložky sú ikony: **123** (tabuľka zámerov), Pôdorys, Rozvinutý rez a **3D náhľad**. **Na šírku** ostanú horné lišty hore, nástroje náčrtu a záložky idú do zvislých stĺpcov na strane, kde je spodok telefónu.
 - **3D náhľad:** polygón farebne podľa výšky, bočné zámery sivo, stanice s názvami, aktuálna žltá. Ťahanie otáča, dva prsty približujú a posúvajú, dvojité ťuknutie ukáže celé. Tlačidlá Pôdorys, Bokom a Celé, vľavo dole smery S, V a hore, vpravo dole mierka.
+- Pri spustení sa na sekundu ukáže **WebTopo – A simple cave surveying tool**.
 - V menu je voľba **Nezhasínať obrazovku**.
 - **Ukladanie:** každá zmena (zámer, úprava, čiara náčrtu) sa hneď zapíše do pamäte prehliadača v telefóne (IndexedDB), pri odchode z appky ešte raz. Pád appky, vybitie či vypnutie telefónu dáta nezmažú; po otvorení sa načíta posledné meranie. Vymazanie údajov Chromu, odinštalovanie appky alebo strata telefónu áno – preto pravidelne Export (záloha .json sa dá načítať cez Import).
 
@@ -94,7 +95,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 35 testov jadra. Pakety DistoX, SAP6 a BRIC, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS).
-- `test/ui_test.py`: 106 testov rozhrania v Chrome s falošným DistoX2 a DistoX BLE, obidva aj s pamäťou pre kalibráciu (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 108 testov rozhrania v Chrome s falošným DistoX2 a DistoX BLE, obidva aj s pamäťou pre kalibráciu (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 
