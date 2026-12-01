@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.23';
+  const APP_VERSION = '1.24';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -876,7 +876,14 @@
   }
 
   // ---------------- posledný riadok = nové meranie ručne ----------------
+  // vyplnený riadok (dĺžka, azimut, sklon) sa pridá sám: Enter / Ďalej / Hotovo, odchod z riadku
+  // alebo chvíľa bez písania v číselnom poli; + ostáva na pridanie hneď
+  const ENTRY_WAIT = 2000;
+  let entryT = 0;
+  const entryReady = () => ['#enD', '#enA', '#enI'].every(id => { const v = $(id).value.trim(); return v !== '' && isFinite(num(v)); });
+  const entryState = () => $('#enAdd').classList.toggle('ready', entryReady());
   function commitEntry(fromEnter) {
+    clearTimeout(entryT);
     const g = id => $(id).value.trim();
     if (!g('#enD') || !g('#enA') || !g('#enI')) { if (fromEnter) toast('Vyplň dĺžku, azimut a sklon'); return false; }
     const to = g('#enTo'), d = num(g('#enD')), a = num(g('#enA')), i = num(g('#enI'));
@@ -892,6 +899,7 @@
     if (to) WT.setCurrent(sv, to); else sv.next = WT.suggestNext(sv, sv.cur);
     flashId = shot.id;
     for (const id of ['#enTo', '#enD', '#enA', '#enI']) $(id).value = '';
+    entryState();
     changed(true); scrollTableEnd();
     toast(to ? 'Ťah ' + shot.from + ' → ' + to : 'Zámer z ' + shot.from, 'ok');
     return true;
@@ -1719,7 +1727,7 @@
       '<p><b>Pripojenie.</b> Ťukni na <i>Pripojiť</i> vpravo hore. DistoX2 najprv spáruj v systéme (PIN 0000), BLE prístroje nie. Prístroj vyberieš len prvýkrát; po výpadku aj po spustení appky sa pripája sám. Funguje v Chrome na Androide; iPhone nemá Web Serial ani Web Bluetooth.</p>' +
       '<p><b>Zámery.</b> Každý zámer ide z aktuálnej stanice (Od). Tri zhodné zámery za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní.</p>' +
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
-      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: vyplň a ťukni na +. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
+      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania); + ho pridá hneď. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
@@ -2011,9 +2019,21 @@
     order.forEach((id, k) => $(id).addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      if (k < order.length - 1) $(order[k + 1]).focus();
-      else if (commitEntry(true)) $('#enD').focus();
+      if (entryReady() || k === order.length - 1) { if (commitEntry(true)) $('#enD').focus(); }
+      else $(order[k + 1]).focus();
     }));
+    order.forEach(id => $(id).addEventListener('input', () => {
+      entryState(); clearTimeout(entryT);
+      if (id !== '#enTo' && entryReady()) entryT = setTimeout(() => {
+        const f = document.activeElement && document.activeElement.id;
+        if (commitEntry(true) && ['enD', 'enA', 'enI'].includes(f)) $('#enD').focus();
+      }, ENTRY_WAIT);
+    }));
+    $('#enTo').addEventListener('focus', () => clearTimeout(entryT));   // ešte sa dopĺňa názov Do
+    $('#tentry').addEventListener('focusout', e => {
+      if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+      if (entryReady()) commitEntry(true);
+    });
     $('#enAdd').onclick = () => commitEntry(true);
     $('#enFrom').onclick = stationDialog;
     $('#enExt').onclick = () => { sv.ext = sv.ext >= 0 ? -1 : 1; save(); renderHeader(); renderEntry(); };
