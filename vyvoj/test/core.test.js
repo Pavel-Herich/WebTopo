@@ -402,6 +402,65 @@ ok('dátum z textu (Vlastnosti merania)', () => {
   assert.deepStrictEqual(['', '2026-13-01', '31.11.2026', '29.2.2026', '12/01/2026', 'zajtra'].map(WT.parseDate), [null, null, null, null, null, null]);
 });
 
+// ---------------- spojenia meraní ----------------
+function linkedFixture() {
+  const leg = (s, d, a, i) => { for (let k = 0; k < 3; k++) WT.addMeasurement(s, { d, a, i }); };
+  const A = WT.newSurvey('Hlavná chodba'); leg(A, 10, 0, 0); leg(A, 10, 90, 0); leg(A, 10, 180, -10);
+  const B = WT.newSurvey('Bočná vetva'); B.attach = WT.linkRef(A.id, '3'); leg(B, 8, 270, 5); leg(B, 6.5, 225, 0);
+  B.links = [{ st: '3', ref: WT.linkRef(A.id, '1') }];
+  const D = WT.newSurvey('Komín'); D.attach = '2@bocna VETVA'; leg(D, 5, 0, 60);
+  return { A, B, D };
+}
+ok('spojenia: odkaz na stanicu iného merania (id aj starý zápis menom)', () => {
+  const { A, B, D } = linkedFixture(), all = [A, B, D];
+  assert.deepStrictEqual(WT.resolveRef(B.attach, all, B.id), { s: A, st: '3' });
+  assert.deepStrictEqual(WT.resolveRef('2@BOČNÁ   vetva', all, D.id), { s: B, st: '2' }, 'bez diakritiky a veľkosti písmen');
+  assert.deepStrictEqual(WT.resolveRef(WT.linkRef(B.id, '2'), all, B.id), { gone: true }, 'samo na seba nie');
+  assert.deepStrictEqual(WT.resolveRef(WT.linkRef('zmazane', '2'), all, B.id), { gone: true });
+  assert.strictEqual(WT.resolveRef('25@hlavna', all, B.id), null, 'bod modelu v Lochu');
+  assert.strictEqual(WT.resolveRef('25', all, B.id), null);
+  const B2 = WT.newSurvey('Bočná vetva');
+  assert.strictEqual(WT.resolveRef('2@Bočná vetva', [A, B, B2, D], D.id), null, 'dve merania s rovnakým názvom');
+  assert.strictEqual(WT.normalizeSurvey({ name: 'x', shots: [] }).links.length, 0);
+  const r = JSON.parse(JSON.stringify(B)); WT.renameStation(r, '3', '3a');
+  assert.deepStrictEqual(r.links, [{ st: '3a', ref: WT.linkRef(A.id, '1') }]);
+});
+ok('spojenia: posun meraní a uzáver slučky (ako Therion: 6.0 m, X −2.6 Y 5.4 Z 0.7)', () => {
+  const { A, B, D } = linkedFixture();
+  const cn = WT.connectSurveys([A, B, D], B.id, s => WT.compute(s));
+  assert.deepStrictEqual(cn.members.map(m => m.s.name), ['Bočná vetva', 'Hlavná chodba', 'Komín']);
+  const off = id => cn.members.find(m => m.s.id === id).off;
+  near(off(A.id)[0], -10, 1e-9); near(off(A.id)[1], -10, 1e-9); near(off(A.id)[2], 0, 1e-9);
+  near(off(D.id)[0], -8 * Math.cos(5 * Math.PI / 180), 1e-9); near(off(D.id)[2], 8 * Math.sin(5 * Math.PI / 180), 1e-9);
+  assert.strictEqual(cn.links.length, 3);
+  assert.strictEqual(cn.closures.length, 1);
+  const c = cn.closures[0], dxyz = [0, 1, 2].map(k => Math.abs(c.B[k] - c.A[k]));
+  near(c.len, 6.022, 0.001); near(dxyz[0], 2.566, 0.001); near(dxyz[1], 5.404, 0.001); near(dxyz[2], 0.697, 0.001);
+  assert.deepStrictEqual(cn.problems, []);
+  // z pohľadu hlavného merania: rovnaká zostava, posun opačne
+  const cA = WT.connectSurveys([A, B, D], A.id, s => WT.compute(s));
+  assert.strictEqual(cA.members.length, 3); near(cA.members.find(m => m.s.id === B.id).off[0], 10, 1e-9);
+  // chýbajúca stanica a zmazané meranie
+  const E = WT.newSurvey('E'); E.attach = WT.linkRef(A.id, '99'); const F = WT.newSurvey('F'); F.attach = WT.linkRef('nie', '1');
+  const cE = WT.connectSurveys([A, E], E.id, s => WT.compute(s));
+  assert.deepStrictEqual(cE.problems, ['Stanica 99 nie je v meraní Hlavná chodba']); assert.strictEqual(cE.members.length, 1);
+  assert.strictEqual(WT.connectSurveys([A, F], F.id, s => WT.compute(s)).problems.length, 1);
+});
+ok('spojenia: Therion – jeden .th aj balík s equate', () => {
+  const { A, B, D } = linkedFixture(), B2 = WT.newSurvey('Hlavná chodba');
+  const cn = WT.connectSurveys([A, B, D], B.id, s => WT.compute(s));
+  const t = WT.linkedTherion(cn);
+  assert.strictEqual(t.name, 'Bocna_vetva_spojene');
+  assert(t.text.startsWith('encoding  utf-8\n') && t.text.split('encoding').length === 2);
+  assert(/\n  survey Bocna_vetva -title "Bočná vetva"\n    # Bočná vetva/.test(t.text));
+  assert(t.text.includes('\n  centreline\n    equate 1@Bocna_vetva 3@Hlavna_chodba\n    equate 1@Komin 2@Bocna_vetva\n    equate 3@Bocna_vetva 1@Hlavna_chodba\n  endcentreline\nendsurvey\n'), t.text.slice(-300));
+  const b = WT.linkedBundle(cn), names = b.files.map(f => f.name);
+  assert(names.includes('Hlavna_chodba/Hlavna_chodba_hlavny.th') && names.includes('Bocna_vetva_spojene.thconfig') && names.includes('Bocna_vetva_spojene_hlavny.th'));
+  const main = b.files.find(f => f.name === 'Bocna_vetva_spojene_hlavny.th').text;
+  assert(main.includes('  input Komin/Komin_hlavny.th') && main.includes('    Hlavna_chodba_mp@Hlavna_chodba') && main.includes('equate 3@Bocna_vetva 1@Hlavna_chodba'));
+  assert.deepStrictEqual(WT.uniqueNames([A, B2, B]), ['Hlavna_chodba', 'Hlavna_chodba_2', 'Bocna_vetva']);
+});
+
 // ---------------- kalibrácia DistoX ----------------
 // Surové kalibračné dáta z testov SexyTopo (CalibrationCalculatorTest.java). Referenčné výsledky dal
 // pôvodný Java kód SexyTopo (CalibAlgorithm.java, preklad Heebovho C# z PocketTopo) na týchto dátach;

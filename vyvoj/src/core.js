@@ -163,7 +163,7 @@
     const now = Date.now();
     return {
       v: 1, id: uid(), name: name || 'Meranie', created: now, modified: now, date: isoDate(now),
-      decl: 0, team: '', comment: '', fix: null, attach: '', gps: null,
+      decl: 0, team: '', comment: '', fix: null, attach: '', links: [], gps: null,
       start: '1', cur: '1', next: '2', ext: 1,
       shots: [], sketch: { plan: [], elev: [] }, log: [],
       scraps: { plan: [{ id: 'p1', name: '1', st: null }], elev: [{ id: 'e1', name: '1', st: null }] }, act: { plan: 'p1', elev: 'e1' }
@@ -175,6 +175,7 @@
     out.sketch = Object.assign({ plan: [], elev: [] }, s.sketch || {});
     out.shots = (s.shots || []).map(x => Object.assign({ id: uid(), from: '', to: '', d: 0, a: 0, i: 0, ext: 1, t: out.created, c: '' }, x));
     out.log = s.log || [];
+    out.links = Array.isArray(s.links) ? s.links.filter(l => l && l.st && l.ref) : [];
     if (!out.next) out.next = suggestNext(out, out.cur);
     if (!s.scraps) { out.scraps = null; out.act = null; }
     ensureScraps(out);
@@ -321,6 +322,7 @@
     for (const k of ['start', 'cur', 'next']) if (s[k] === from) s[k] = to;
     for (const p of ['plan', 'elev']) for (const st of s.sketch[p]) if (st.anc === from) st.anc = to;
     if (s.fix && s.fix.st === from) s.fix.st = to;
+    for (const l of s.links || []) if (l.st === from) l.st = to;
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
     return n;
@@ -806,8 +808,8 @@
   function safeName(n) {
     return String(n || 'meranie').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'meranie';
   }
-  function therionBundle(s) {
-    const b = safeName(s.name);
+  function therionBundle(s, name) {
+    const b = name || safeName(s.name);
     return [
       { name: b + '.th', text: toTherion(s) },
       ...['plan', 'elev'].flatMap(proj => {
@@ -819,6 +821,119 @@
       { name: b + '_pockettopo.txt', text: toPocketTopo(s) },
       { name: b + '.webtopo.json', text: JSON.stringify(s) }
     ];
+  }
+
+  // ============================== Spojenia meraní ==============================
+  // Spojenie = tá istá stanica v dvoch meraniach (ako equate v Therione).
+  // s.attach: kde je počiatočná stanica – stanica iného merania ('webtopo:<id>:<stanica>', staršie '12@Názov merania'),
+  //           inak bod modelu v Lochu (WebTopo ho nepozná); s.links: ďalšie spojenia [{ st, ref }], napr. uzavretie slučky.
+  // Polohy sa nevyrovnávajú: meranie sa posunie podľa prvého spojenia, ostatné ukážu uzáver (vyrovná Therion).
+  const WEBTOPO_REF = 'webtopo:';
+  const linkRef = (id, st) => WEBTOPO_REF + id + ':' + st;
+  const plainName = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // → { s, st } stanica iného merania, { gone: true } meranie zmazané, null bod modelu v Lochu / nič
+  function resolveRef(ref, surveys, selfId) {
+    ref = String(ref || '').trim();
+    if (!ref) return null;
+    if (ref.startsWith(WEBTOPO_REF)) {
+      const [id, ...rest] = ref.slice(WEBTOPO_REF.length).split(':');
+      const t = surveys.find(x => x.id === id && x.id !== selfId);
+      return t ? { s: t, st: rest.join(':') } : { gone: true };
+    }
+    const k = ref.indexOf('@');
+    if (k < 1) return null;
+    const name = plainName(ref.slice(k + 1)), t = surveys.filter(x => x.id !== selfId && plainName(x.name) === name);
+    return t.length === 1 ? { s: t[0], st: ref.slice(0, k) } : null;
+  }
+  function surveyLinks(s) {
+    const L = [];
+    if (s.attach) L.push({ st: s.start, ref: s.attach, primary: true });
+    for (const l of s.links || []) if (l && l.st && l.ref) L.push({ st: l.st, ref: l.ref, primary: false });
+    return L;
+  }
+  // Merania spojené s aktuálnym (aj cez ďalšie): posun každého do súradníc aktuálneho, spojenia, uzávery, problémy.
+  function connectSurveys(surveys, curId, geoOf) {
+    const byId = new Map(surveys.map(s => [s.id, s])), G = new Map();
+    const geoFor = id => { if (!G.has(id)) G.set(id, geoOf(byId.get(id))); return G.get(id); };
+    const edges = [], gone = [];
+    for (const s of surveys) for (const l of surveyLinks(s)) {
+      const r = resolveRef(l.ref, surveys, s.id);
+      if (!r) continue;
+      if (r.gone) { gone.push({ id: s.id, st: l.st }); continue; }
+      edges.push({ a: s.id, as: l.st, b: r.s.id, bs: r.st, primary: l.primary });
+    }
+    edges.sort((x, y) => y.primary - x.primary);
+    const off = new Map([[curId, [0, 0, 0]]]), used = new Set(), at = (id, st) => geoFor(id).pos.get(st);
+    for (let progress = true; progress;) {
+      progress = false;
+      edges.forEach((e, k) => {
+        if (used.has(k) || off.has(e.a) === off.has(e.b)) return;
+        const [f, fs, t, ts] = off.has(e.a) ? [e.a, e.as, e.b, e.bs] : [e.b, e.bs, e.a, e.as];
+        const P = at(f, fs), Q = at(t, ts);
+        if (!P || !Q) return;
+        const o = off.get(f);
+        off.set(t, [P.x + o[0] - Q.x, P.y + o[1] - Q.y, P.z + o[2] - Q.z]);
+        used.add(k); progress = true;
+      });
+    }
+    const name = id => byId.get(id).name, links = [], closures = [], problems = [];
+    edges.forEach((e, k) => {
+      if (!off.has(e.a) && !off.has(e.b)) return;
+      const P = at(e.a, e.as), Q = at(e.b, e.bs);
+      if (!P || !Q) { problems.push('Stanica ' + (P ? e.bs : e.as) + ' nie je v meraní ' + name(P ? e.b : e.a)); return; }
+      if (!off.has(e.a) || !off.has(e.b)) return;
+      const oa = off.get(e.a), ob = off.get(e.b), A = [P.x + oa[0], P.y + oa[1], P.z + oa[2]], B = [Q.x + ob[0], Q.y + ob[1], Q.z + ob[2]];
+      const link = Object.assign({}, e, { A, B });
+      links.push(link);
+      if (!used.has(k)) closures.push(Object.assign(link, { len: Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]) }));
+    });
+    for (const x of gone) if (off.has(x.id)) problems.push('Meranie, na ktoré je napojená stanica ' + x.st + ' (' + name(x.id) + '), už nie je');
+    const members = [...off.keys()].map(id => ({ s: byId.get(id), g: geoFor(id), off: off.get(id) }));
+    return { members, links, closures, problems };
+  }
+  // názvy pre Therion bez opakovania (dve merania s rovnakým názvom)
+  function uniqueNames(list) {
+    const seen = new Set();
+    return list.map(s => { const b = safeName(s.name); let n = b; for (let k = 2; seen.has(n); k++) n = b + '_' + k; seen.add(n); return n; });
+  }
+  function linkedEquates(cn, names) {
+    const idx = new Map(cn.members.map((m, k) => [m.s.id, names[k]])), seen = new Set(), L = [];
+    for (const e of cn.links) {
+      const x = 'equate ' + e.as + '@' + idx.get(e.a) + ' ' + e.bs + '@' + idx.get(e.b);
+      if (!seen.has(x)) { seen.add(x); L.push(x); }
+    }
+    return L;
+  }
+  const linkedTitle = cn => 'Spojené merania: ' + cn.members.map(m => String(m.s.name).replace(/"/g, '')).join(', ');
+  // jeden .th: každé meranie ako survey, spojenia ako equate
+  function linkedTherion(cn) {
+    const names = uniqueNames(cn.members.map(m => m.s)), root = names[0] + '_spojene';
+    const L = ['encoding  utf-8', '# Spojené merania – export WebTopo ' + isoDate(Date.now()), 'survey ' + root + ' -title "' + linkedTitle(cn) + '"'];
+    cn.members.forEach((m, k) => {
+      const body = toTherion(m.s).split('\n').slice(1);
+      while (body.length && !body[body.length - 1].trim()) body.pop();
+      L.push('', '  survey ' + names[k] + ' -title "' + String(m.s.name).replace(/"/g, '') + '"', ...body.map(l => l ? '    ' + l : ''), '  endsurvey');
+    });
+    const eq = linkedEquates(cn, names);
+    if (eq.length) L.push('', '  centreline', ...eq.map(x => '    ' + x), '  endcentreline');
+    L.push('endsurvey');
+    return { name: root, text: L.join('\n') + '\n' };
+  }
+  // balík: každé meranie vo vlastnom priečinku (ako samostatný balík) + hlavný súbor celku a thconfig
+  function linkedBundle(cn) {
+    const names = uniqueNames(cn.members.map(m => m.s)), root = names[0] + '_spojene', files = [];
+    cn.members.forEach((m, k) => therionBundle(m.s, names[k]).forEach(f => files.push({ name: names[k] + '/' + f.name, text: f.text })));
+    const eq = linkedEquates(cn, names);
+    const M = ['encoding  utf-8', '# Spojené merania – hlavný súbor (WebTopo)', 'survey ' + root + ' -title "' + linkedTitle(cn) + '"'];
+    names.forEach(b => M.push('  input ' + b + '/' + b + '_hlavny.th'));
+    if (eq.length) M.push('', '  centreline', ...eq.map(x => '    ' + x), '  endcentreline');
+    for (const [key, pj] of [['p', 'plan'], ['e', 'extended']]) M.push('', '  map ' + root + '_m' + key + ' -projection ' + pj, ...names.map(b => '    ' + b + '_m' + key + '@' + b), '  endmap');
+    M.push('endsurvey');
+    files.push({ name: root + '_hlavny.th', text: M.join('\n') + '\n' });
+    files.push({ name: root + '.thconfig', text: ['encoding  utf-8', 'source ' + root + '_hlavny.th', '',
+      'select ' + root + '_mp@' + root, 'select ' + root + '_me@' + root, '',
+      'export map -projection plan -o ' + root + '_podorys.pdf', 'export map -projection extended -o ' + root + '_rez.pdf', 'export model -o ' + root + '.lox', ''].join('\n') });
+    return { name: root, files };
   }
 
   // ============================== Importy ==============================
@@ -1201,7 +1316,7 @@
 
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
-    norm360, uid, isoDate, parseDate, fmt, fmtAz, hex,
+    norm360, uid, isoDate, parseDate, fmt, WEBTOPO_REF, linkRef, resolveRef, surveyLinks, connectSurveys, uniqueNames, linkedTherion, linkedBundle, fmtAz, hex,
     distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeCavway, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,

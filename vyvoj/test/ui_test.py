@@ -405,7 +405,9 @@ with sync_playwright() as p:
     lk = page.locator('.sheet a.btn:has-text("3D v Lochu")')
     check('menu: Zobraz v 3D v Lochu', lk.count() == 1 and lk.inner_text().strip() == 'Zobraz v 3D v Lochu', lk.count() and lk.inner_text())
     check('menu: 3D v Lochu je odkaz (prehliadač ho neblokuje)', lk.count() == 1 and lk.get_attribute('href').endswith('/loch.js/?webtopo=1') and lk.get_attribute('target') == 'loch', lk.count() and lk.get_attribute('href'))
-    page.click('.sheet .btn:text-is("Vlastnosti merania")'); page.fill('#pAttach', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
+    page.click('.sheet .btn:text-is("Vlastnosti merania")'); page.wait_for_selector('#atSv')
+    check('napojenie: bod modelu v Lochu len pri tejto voľbe', page.locator('#atMd').is_hidden())
+    page.select_option('#atSv', '@model'); page.fill('#atMd', '25@hlavna'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")')
     live = json.loads(page.evaluate("localStorage.getItem('webtopo.live')"))
     check('napojenie na bod modelu sa uloží a pošle Lochu', [x['attach'] for x in live['surveys'] if x['id'] == live['current']] == ['25@hlavna'])
 
@@ -703,6 +705,58 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     sc = page.evaluate('WTapp.survey.shots.slice(-3)')
     check('Cavway: sken profilu = 3 bočné zámery, nie ťah', page.evaluate('WTapp.survey.shots.length') == n1 + 3 and all(x.get('scan') and not x['to'] for x in sc), [(x.get('scan'), x['to']) for x in sc])
+    # --- spojenia meraní: napojenie, ďalšie spojenie (slučka), 3D, export ---
+    page.click('#tabs [data-v=vData]')
+    base = page.evaluate('({ id: WTapp.survey.id, name: WTapp.survey.name, cur: WTapp.survey.cur, st: [...WTapp.geo.pos.keys()] })')
+    page.click('#btnMenu'); page.click('.sheet .btn:text-is("Merania")'); page.click('.sheet .btn:has-text("Nové meranie")')
+    page.wait_for_selector('#atSv'); page.fill('#nName', 'Bočná vetva')
+    check('napojenie: bez výberu nenapojené, bez poľa stanice', page.evaluate("document.querySelector('#atSv').value") == '' and page.locator('#atSt').is_hidden())
+    page.select_option('#atSv', base['id'])
+    check('napojenie: po výbere merania jeho stanice, predvolene posledná', page.evaluate("document.querySelector('#atSt').value") == base['cur'] and page.locator('#atSt').is_visible()
+          and page.evaluate("[...document.querySelectorAll('#atSt option')].map(o => o.value)") == base['st'])
+    page.select_option('#atSt', base['st'][1])
+    page.click('.modal:last-child .btn.pri:has-text("Vytvoriť")'); page.wait_for_function("WTapp.survey.name === 'Bočná vetva'")
+    check('nové meranie napojené na stanicu iného merania', page.evaluate('WTapp.survey.attach') == 'webtopo:' + base['id'] + ':' + base['st'][1], page.evaluate('WTapp.survey.attach'))
+    for d, a, i in ((6, 250, 5), (4, 200, -3)):
+        for k in range(3): page.evaluate(f'WTapp.onMeasurement({{ d: {d}, a: {a}, i: {i} }})')
+    page.click('#tabs [data-v=v3D]'); page.wait_for_timeout(600)
+    d3 = page.evaluate('''(() => { const d = WTapp.view3d().data(), l = d.cn.links[0];
+      return { shown: d.shown, n: d.cn.members.length, oLegs: d.oLegs.length, links: d.cn.links.length, gap: Math.hypot(l.A[0] - l.B[0], l.A[1] - l.B[1], l.A[2] - l.B[2]), start: d.st.find(s => s[0] === WTapp.survey.start)[1] }; })()''')
+    check('3D: aj spojené meranie, napojená stanica na tom istom mieste', d3['shown'] and d3['n'] == 2 and d3['oLegs'] > 0 and d3['links'] == 1 and d3['gap'] < 1e-9 and d3['start'] == [0, 0, 0], d3)
+    check('3D: prepínač spojených meraní', page.is_visible('#v3Links') and page.inner_text('#v3Links') == '✓ 1 spojené meranie', page.inner_text('#v3Links'))
+    page.screenshot(path=f'{OUT}/21_3d_spojene.png')
+    page.click('#v3Links'); page.wait_for_timeout(150)
+    check('3D: len toto meranie', not page.evaluate('WTapp.view3d().data().shown') and 'off' in page.get_attribute('#v3Links', 'class') and page.inner_text('#v3Links') == '1 spojené meranie')
+    page.click('#v3Links'); page.wait_for_timeout(150)
+    # ďalšie spojenie: posledná stanica vetvy = prvá stanica hlavného merania
+    page.click('#tabs [data-v=vData]'); page.click('#btnMenu'); page.click('.sheet .btn:text-is("Vlastnosti merania")'); page.wait_for_selector('#atSv')
+    check('Vlastnosti: napojenie predvyplnené', page.evaluate("[document.querySelector('#atSv').value, document.querySelector('#atSt').value]") == [base['id'], base['st'][1]])
+    page.click('#lkBox summary'); page.click('#lkAdd')
+    page.select_option('.lkrow .lkA', '3'); page.select_option('.lkrow .lkS', base['id']); page.select_option('.lkrow .lkT', base['st'][0])
+    lay = page.evaluate('''(() => { const r = document.querySelector('.lkrow').getBoundingClientRect(), s = document.querySelector('.modal:last-child .sheet').getBoundingClientRect(); return r.right <= s.right && r.left >= s.left; })()''')
+    check('riadok spojenia sa zmestí do okna', lay)
+    page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
+    check('ďalšie spojenie uložené', page.evaluate('WTapp.survey.links') == [{'st': '3', 'ref': 'webtopo:' + base['id'] + ':' + base['st'][0]}], page.evaluate('WTapp.survey.links'))
+    page.click('#tabs [data-v=v3D]'); page.wait_for_timeout(500)
+    cl = page.evaluate('WTapp.view3d().data().cn.closures.map(c => [c.as, c.bs, c.len])')
+    check('3D: uzáver slučky', len(cl) == 1 and cl[0][0] == '3' and cl[0][1] == base['st'][0] and cl[0][2] > 0.01, cl)
+    page.screenshot(path=f'{OUT}/22_3d_uzaver.png')
+    # premenovanie stanice v hlavnom meraní opraví spojenie vo vetve
+    # export spojených meraní
+    page.click('#tabs [data-v=vData]'); page.click('#btnMenu'); page.click('.sheet .btn:text-is("Export")'); page.wait_for_selector('.exrow')
+    check('export: spojené merania', page.locator('.exrow:has-text("Balík spojených meraní")').count() == 1 and page.locator('.exrow:has-text("Therion – spojené merania")').count() == 1)
+    with page.expect_download() as dl:
+        page.click('.exrow:has-text("Balík spojených meraní") button[data-m=dl]')
+    zl = zipfile.ZipFile(dl.value.path()); nl = zl.namelist(); fn = dl.value.suggested_filename
+    root = fn[:-4]
+    main = zl.read(root + '_hlavny.th').decode('utf-8')
+    check('balík spojených meraní: priečinky, equate, hlavný súbor a thconfig', fn == 'Bocna_vetva_spojene.zip' and root + '.thconfig' in nl and 'Bocna_vetva/Bocna_vetva_hlavny.th' in nl
+          and '    equate 1@Bocna_vetva ' + base['st'][1] + '@' in main and '    equate 3@Bocna_vetva ' + base['st'][0] + '@' in main, (fn, nl[:4], main))
+    with page.expect_download() as dl:
+        page.click('.exrow:has-text("Therion – spojené merania") button[data-m=dl]')
+    th = open(dl.value.path(), encoding='utf-8').read()
+    check('jeden .th spojených meraní', dl.value.suggested_filename == 'Bocna_vetva_spojene.th' and th.count('  survey ') == 2 and th.count('equate ') == 2, th[:300])
+    page.click('.modal:last-child .sheet .x')
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))

@@ -11,6 +11,7 @@
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 /* dvojité ťuknutie (panel nástrojov, tabuľka) nesmie zväčšiť stránku */
 html,body,button,#tools,#tabs,#top,#palette{touch-action:manipulation}
 #splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;transition:opacity .45s ease}
@@ -111,6 +112,11 @@ body.sketching #btnUndoData{display:none}
 body.sketching #top{display:none}
 body.view3d #top{display:none}
 #cv3D{background:#0d161d}
+.v3chip{position:absolute;left:10px;top:50px;min-height:30px;padding:0 12px;border-radius:15px;border:1px solid #b9a3e3;background:#211d2fcc;color:#d9cdf5;font-size:12.5px;font-weight:600}
+.v3chip.off{border-color:var(--line);background:#162531cc;color:var(--muted)}
+.lkrow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 36px;grid-template-areas:"a eq t x" "s s s s";gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.lkrow .lkA{grid-area:a}.lkrow .lkEq{grid-area:eq;color:var(--muted)}.lkrow .lkT{grid-area:t}.lkrow .lkX{grid-area:x}.lkrow .lkS{grid-area:s}
+.lkrow select{margin:0}.lkrow .lkX{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--muted)}
 body.view3d #tools{display:flex;justify-content:flex-start;column-gap:max(4px,calc((100% - 304px) / 7))}
 body.view3d #tZin{margin-left:auto}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
@@ -207,7 +213,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     </section>
     <section id="vPlan" class="view"><canvas id="cvPlan"></canvas></section>
     <section id="vElev" class="view"><canvas id="cvElev"></canvas></section>
-    <section id="v3D" class="view"><canvas id="cv3D"></canvas></section>
+    <section id="v3D" class="view"><canvas id="cv3D"></canvas><button id="v3Links" class="v3chip" hidden></button></section>
   </main>
   <div id="tools"></div>
   <nav id="tabs">
