@@ -34,7 +34,7 @@ Webová aplikácia (PWA) v štýle PocketTopo pre Android. Priamo cez Bluetooth 
 
 ## Kalibrácia DistoX
 
-Menu → **Kalibrácia DistoX…** (alebo Prístroj → Kalibrácia…). Funguje s DistoX2 / DistoX cez klasický Bluetooth (Web Serial), s DistoX BLE (Web Bluetooth) a so simulátorom.
+Menu → **Kalibrácia DistoX** (alebo Prístroj → Kalibrácia…). Funguje s DistoX2 / DistoX cez klasický Bluetooth (Web Serial), s DistoX BLE (Web Bluetooth) a so simulátorom.
 
 - **Zapnúť CAL** pošle príkaz 0x31 a na displeji DistoX sa objaví CAL. Každé kalibračné meranie (surové hodnoty akcelerometra G a magnetometra M) sa hneď uloží v telefóne. Okno ukazuje, ktorý smer a natočenie ide ďalej.
 - 56 meraní podľa návodu DistoX: 14 smerov, každý 4× (displej hore, vpravo, dole, vľavo). Prvé 4 smery presne vodorovne na ten istý bod, potom zvislo hore, zvislo dole a 8 rohov kocky. Mimo budov a kovov, po každej výmene batérie znova.
@@ -98,8 +98,10 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 38 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS).
-- `test/ui_test.py`: 130 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 132 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
+
+© 2026 Pavel Herich, Slovak Caves Administration / Slovak Speleological Society. Rovnaký údaj je na začiatku okna Menu → O programe.
 
 GPL-3.0 (súbor `LICENSE`), lebo kalibrácia vychádza z kódu SexyTopo pod GPL-3.0.
