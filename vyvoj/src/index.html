@@ -138,8 +138,10 @@ body.land #tools .tb.tx{grid-column:span 2;width:auto;padding:0 4px}
 .mgrid.r3+.mgrid.r3,.mgrid.r4+.mgrid.r3{margin-top:6px}.mbtn:disabled{opacity:.35}.mbtn:active{filter:brightness(1.25)}
 .sh-b:empty{display:none}
 .sh-f{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 14px;justify-content:flex-end}
-.sh-f.vert{flex-direction:column}
-.sh-f.vert .btn{width:100%;text-align:left}
+/* menu: tlačidlá pod sebou, na nízkom displeji sa rolujú; riadky o ~20 % nižšie */
+.sh-f.vert{flex-direction:column;flex-wrap:nowrap;justify-content:flex-start;flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;gap:6px}
+.sheet.menu .sh-b{flex:none}
+.sh-f.vert .btn{flex:none;width:100%;min-height:36px;text-align:left}
 .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
 .btn:active{filter:brightness(1.25)}
 .btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}

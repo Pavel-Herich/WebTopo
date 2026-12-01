@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.24';
+  const APP_VERSION = '1.25';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1761,7 +1761,7 @@
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },
       { label: 'O programe', onClick: () => { helpDialog(); } }
     ]);
-    m.el.querySelector('.sh-f').classList.add('vert');
+    m.el.querySelector('.sh-f').classList.add('vert'); m.el.querySelector('.sheet').classList.add('menu');
   }
 
   // ============================== zapojenie UI ==============================

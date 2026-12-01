@@ -662,6 +662,15 @@ with sync_playwright() as p:
     check('Nastavenia: zaškrtávacie polia sa nezmenšia ani pri dlhom texte', cw and min(cw) >= 20, cw)
     page.click('.modal:last-child .sheet .x')
     page.click('#btnMenu')
+    mh = page.evaluate("[...document.querySelectorAll('.modal:last-child .sh-f .btn')].map(b => b.getBoundingClientRect().height)")
+    check('menu: riadky nižšie (36 px namiesto 44)', max(mh) <= 36.5 and min(mh) >= 35.5, mh)
+    page.set_viewport_size({'width': 412, 'height': 380}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(200)
+    sc = page.evaluate('''(() => { const f = document.querySelector('.modal:last-child .sh-f'), s = f.closest('.sheet').getBoundingClientRect(), last = [...f.querySelectorAll('.btn')].pop();
+      f.scrollTop = f.scrollHeight; const r = last.getBoundingClientRect();
+      const b = f.closest('.sheet').querySelector('.sh-b');
+      return { body: b.scrollHeight <= b.clientHeight + 1, scrolls: f.scrollHeight > f.clientHeight, fits: s.top >= 0 && s.bottom <= innerHeight + 1, lastVisible: r.bottom <= s.bottom + 1 && r.top >= f.getBoundingClientRect().top - 1 }; })()''')
+    check('menu sa na nízkom displeji roluje a posledné tlačidlo sa dá zobraziť', sc['scrolls'] and sc['fits'] and sc['lastVisible'] and sc['body'], sc)
+    page.set_viewport_size({'width': 412, 'height': 860}); page.wait_for_timeout(200)
     mb = page.evaluate("[...document.querySelectorAll('.modal:last-child .sh-f .btn')].map(b => b.textContent.trim())")
     check('menu: tlačidlá bez troch bodiek, O programe', not any('…' in x for x in mb) and 'O programe' in mb and 'Ako to funguje' not in mb, mb)
     page.click('.modal:last-child .btn:text-is("O programe")'); page.wait_for_timeout(150)
