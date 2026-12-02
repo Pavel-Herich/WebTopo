@@ -179,6 +179,7 @@
     if (!out.next) out.next = suggestNext(out, out.cur);
     if (!s.scraps) { out.scraps = null; out.act = null; }
     ensureScraps(out);
+    fixStart(out);
     return out;
   }
 
@@ -322,6 +323,7 @@
     for (const k of ['start', 'cur', 'next']) if (s[k] === from) s[k] = to;
     for (const p of ['plan', 'elev']) for (const st of s.sketch[p]) if (st.anc === from) st.anc = to;
     if (s.fix && s.fix.st === from) s.fix.st = to;
+    if (s.gps && s.gps.st === from) s.gps.st = to;
     for (const l of s.links || []) if (l.st === from) l.st = to;
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
@@ -619,6 +621,23 @@
     if (sc) st.sc = sc;
     if (width) st.w = width;
     return st;
+  }
+  // Bod napojenia (s.start) musí byť stanica merania. Keď meranie začalo inou stanicou (napr. pd22 namiesto
+  // predvolenej 1), je ním prvá stanica. Kresba ukotvená k starému bodu ostane na mieste, ukotví sa k novému.
+  function fixStart(s) {
+    if (!s.shots.length || s.shots.some(x => x.from === s.start || x.to === s.start)) return false;
+    const old = s.start, g0 = compute(s);
+    s.start = s.shots[0].from;
+    const g = compute(s);
+    for (const p of ['plan', 'elev']) for (const st of (s.sketch && s.sketch[p]) || []) {
+      if (st.anc !== old || !g.pos.has(s.start)) continue;
+      const a = strokeAbs(st, g0, p), q = projXY(g.pos.get(s.start), p);
+      st.anc = s.start; st.o = [+q[0].toFixed(3), +q[1].toFixed(3)];
+      st.pts = a.map((v, k) => +(v - st.o[k & 1]).toFixed(3));
+    }
+    for (const k of ['gps', 'fix']) if (s[k] && s[k].st === old) s[k].st = s.start;
+    for (const p of ['plan', 'elev']) for (const sc of (s.scraps && s.scraps[p]) || []) if (sc.st === old) sc.st = s.start;
+    return true;
   }
   function strokeAbs(st, geo, proj) {
     let o = st.o || [0, 0];
@@ -1316,7 +1335,7 @@
 
   return {
     D2R, COLORS, UUID, DISTOX_CMD, SAP6_CMD, BRIC_CMD, XVI_K,
-    norm360, uid, isoDate, parseDate, fmt, WEBTOPO_REF, linkRef, resolveRef, surveyLinks, connectSurveys, uniqueNames, linkedTherion, linkedBundle, fmtAz, hex,
+    norm360, uid, isoDate, parseDate, fmt, fixStart, WEBTOPO_REF, linkRef, resolveRef, surveyLinks, connectSurveys, uniqueNames, linkedTherion, linkedBundle, fmtAz, hex,
     distoxAck, decodeDistoX, DistoXStream, distoxBleFrame, decodeDistoXBle, XBLE, xbleReadCmd, xbleWriteCmd, xbleReply, decodeCavway, decodeSap6, decodeBricPrimary, decodeBricMeta, decodeBricErr,
     newSurvey, normalizeSurvey, stationNames, suggestNext, setCurrent, angleBetween, shotsClose, averageShots,
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,

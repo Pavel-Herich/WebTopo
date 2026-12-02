@@ -48,7 +48,8 @@ Algoritmus je prepis CalibAlgorithm.java zo SexyTopo do JavaScriptu (preklad Hee
 
 ## Spojené merania
 
-- **Napojenie počiatočnej stanice** (Vlastnosti merania aj Nové meranie): vyber meranie a jeho stanicu, predvolene poslednú. Je to to isté napojenie, ktoré používa Loch.
+- **Bod napojenia** (Vlastnosti merania): ktorákoľvek stanica merania, ktorou sa napája na iné meranie alebo na model v Lochu. Patrí k nej aj GPS. Pri Novom meraní je ním prvá stanica. Ak meranie začne inou stanicou (napr. pd22 namiesto predvolenej 1), bodom napojenia sa stane sama a kresba ostane na mieste.
+- **Napojené na** (Vlastnosti merania aj Nové meranie): vyber meranie a jeho stanicu, predvolene poslednú, alebo bod modelu v Lochu. Je to to isté napojenie, ktoré používa Loch.
 - **Ďalšie spojenia (slučky)** vo Vlastnostiach merania: stanica tohto merania = stanica iného merania, napríklad keď sa polygón vráti do zameranej chodby.
 - **3D náhľad** ukáže aktuálne meranie a všetky s ním spojené, aj cez ďalšie merania. Ostatné sú fialové, spojenia majú tyrkysový krúžok. Prepínač „✓ N spojené merania“ ich skryje alebo ukáže.
 - Polohy sa **nevyrovnávajú**: meranie sa posunie podľa prvého spojenia, ďalšie spojenie ukáže **uzáver** (červená prerušovaná čiara s dĺžkou, pod prepínačom text `uzáver 3@B = 1@A: 0.42 m`). Kresba vo WebTopo ostane tak, ako bola nakreslená.
@@ -57,35 +58,36 @@ Algoritmus je prepis CalibAlgorithm.java zo SexyTopo do JavaScriptu (preklad Hee
   - **Therion – spojené merania (.th)**: centreline všetkých meraní v jednom súbore (každé ako `survey`), spojenia ako `equate`.
 - Therion slučku vyrovná a kresbu (scrapy v .th2) pretvaruje podľa vyrovnaných staníc. Overené s Therionom 6.2: uzáver aj jeho zložky X, Y, Z v zozname chýb slučiek sa zhodujú s WebTopo.
 - Premenovanie stanice opraví aj spojenia iných meraní, ktoré na ňu ukazujú.
-- Loch kreslí merania podľa napojenia počiatočnej stanice, ďalšie spojenia (slučky) nepoužíva.
+- Loch kreslí merania podľa napojenia bodu napojenia, ďalšie spojenia (slučky) nepoužíva.
 
 ## Loch: merania v 3D modeli
 
 Menu → **Zobraz v 3D v Lochu** otvorí [loch.js](https://pavel-herich.github.io/loch.js/) s kartou meraní. Je to obyčajný odkaz, prehliadač ho preto neblokuje. Ak je Loch už otvorený, prepne sa naň.
 
 - WebTopo po každom zámere uloží do úložiska prehliadača (`webtopo.live`) **všetky merania**. Loch beží na tej istej adrese pavel-herich.github.io, prečíta ich a hneď prekreslí v otvorenom modeli. Funguje to na tom istom telefóne v tom istom Chrome.
-- Každé meranie sa napojí počiatočnou stanicou:
+- Každé meranie sa napojí bodom napojenia:
   - na **bod modelu** (`25@hlavna`),
   - na **stanicu iného merania WebTopo**, napríklad keď druhý deň pokračuje z konca prvého. Vyberá sa zo zoznamu (meranie → stanica) a ukladá ako `webtopo:<id merania>:<stanica>`, takže premenovanie merania spojenie nepokazí. Starší zápis `12@Prvý deň` funguje ďalej. Nadväzujúce meranie sa posunie spolu s prvým;
-  - alebo podľa **GPS počiatočnej stanice**, ak nie je napojené na bod.
+  - alebo podľa **GPS bodu napojenia**, ak nie je napojené na bod.
 - Napojenie sa zadáva pri založení merania alebo vo Vlastnostiach merania (bod modelu v Lochu cez voľbu „bod modelu v Lochu…“). V Lochu sa dá vybrať aj ťuknutím: karta WebTopo surveys → Attach… a ťuknúť na stanicu modelu alebo iného merania, prípadne **Attach by GPS**.
 - Meranie otvorené vo WebTopo je v Lochu ružové s názvami staníc, ostatné sú fialové s názvom pri začiatku. Karta ukáže pri každom, kde je napojené, alebo prečo nie je nakreslené. Tlačidlom **Hide / Show** pri meraní ho skryješ alebo zobrazíš, **Hide all / Show all** skryje alebo zobrazí všetky. Skryté meranie ďalej drží merania, ktoré sú naň napojené.
 - Azimuty Loch otočí ako Therion: deklinácia z WebTopo, ak je zadaná, inak WMM2025 pre miesto a dátum, plus zbiehavosť meridiánov S-JTSK.
 
-## GPS počiatočnej stanice
+## GPS bodu napojenia
 
 Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať GPS**. Poloha telefónu sa číta opakovane, kým nestlačíš Hotovo, a ostane najpresnejšia.
 
 - Ukladá sa v medzinárodnom systéme **WGS 84**: zemepisná šírka a dĺžka, presnosť a výška. Android dáva výšku nad elipsoidom, WebTopo ju prepočíta na výšku nad morom geoidom EGM96 (tá istá tabuľka ako v Lochu, od Bpv sa líši oveľa menej, než je chyba výšky z GPS).
-- GPS patrí k počiatočnej stanici. Loch z neho vypočíta S-JTSK a meranie tam napojí, ak nemá napojenie na bod. Výšku vezme z terénu, ak je v Lochu načítaný, inak z GPS. Napojenie na bod v jaskyni má prednosť.
+- GPS patrí k bodu napojenia (stanica sa uloží spolu s polohou a ukáže sa pri nej). Loch z neho vypočíta S-JTSK a meranie tam napojí, ak nemá napojenie na bod. Výšku vezme z terénu, ak je v Lochu načítaný, inak z GPS. Napojenie na bod v jaskyni má prednosť.
 - **Fix pre Therion z GPS:** odčítaná GPS sa zapíše aj do tabuľky Pevný bod (fix) vo Vlastnostiach merania: súradnicový systém WGS 84 (`cs long-lat`), zemepisná dĺžka, šírka a výška nad morom. Pri novom meraní sa fix vytvorí sám, ak nie je vyplnené Napojenie. Do .th ide ako `centreline` / `cs long-lat` / `fix 1 dĺžka šírka výška`. Ak meranie v Therione napájaš na existujúci polygón, fix vymaž (tlačidlo Vymazať fix): GPS z telefónu má presnosť niekoľko metrov. Ručný fix môže byť aj v S-JTSK (`cs EPSG:5514`) alebo bez súradnicového systému. Bez fixu ide GPS do .th len ako zakomentovaný návrh. Export PocketTopo .txt fix v stupňoch vynechá (formát nepozná súradnicový systém).
 - Dvojité ťuknutie (panel nástrojov, tabuľka) stránku nezväčší (`touch-action: manipulation`).
 
 ## Práca v jaskyni
 
 - Hore je len názov merania, **↶ Späť** (krok späť v dátach) a prístroj. Posledný prázdny riadok tabuľky je nový ručný zámer: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania; + sa vtedy zafarbí), tlačidlo + ho pridá hneď. Číslo stanice v ňom je aktuálna stanica: ťuknutím zmeníš ju aj názov ďalšej (ide to aj cez bod v náčrte). Šípka ›/‹ na konci je smer nového ťahu v reze. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
+- **Menu riadku ťahu** (šípka na konci riadku): vybraný je bod zo stĺpca **Od**, na bod **Do** sa dá prepnúť. Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Pri meraní dozadu (pd23 → pd22, pd23 je nový bod) je to hneď správny bod; pri meraní dopredu (1 → 2) treba na pokračovanie z 2 prepnúť na Do.
 - Každý zámer ide z aktuálnej stanice. **3 zhodné zámery** (±5 cm, ±1,7°) = ťah a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní. Tolerancie a počet zámerov (2/3/vypnuté) sú v Nastaveniach.
-- **Denivelácia** (rozdiel najvyššej a najnižšej stanice) je v 3D náhľade, v zozname meraní a v Menu, tam aj s najvyšším a najnižším miestom voči počiatočnej stanici. Dvojšípka je kreslená čiarou v hrúbke písma, nie znakom ↕ (v Androide by mohol byť ako emoji).
+- **Denivelácia** (rozdiel najvyššej a najnižšej stanice) je v 3D náhľade, v zozname meraní a v Menu, tam aj s najvyšším a najnižším miestom voči bodu napojenia. Dvojšípka je kreslená čiarou v hrúbke písma, nie znakom ↕ (v Androide by mohol byť ako emoji).
 - Záložky sú ikony: **123** (tabuľka zámerov), Pôdorys, Rozvinutý rez a **3D náhľad**. **Na šírku** ostane horná lišta hore, nástroje náčrtu a záložky idú do zvislých stĺpcov na strane, kde je spodok telefónu.
 - **3D náhľad:** polygón farebne podľa výšky, bočné zámery sivo, stanice s názvami, aktuálna žltá. Ťahanie otáča, dva prsty približujú a posúvajú, dvojité ťuknutie ukáže celé. Panel nad spodnou lištou ako v náčrte: vľavo Pôdorys a Bokom, vpravo +, −, vycentrovať na aktuálnu stanicu (priblíženie ostane, aj v náčrte) a celé (rovnaké ikony, poradie, miesta a rozostupy ako v náčrte). Mierka vľavo dole ako v náčrte (svetlá na tmavom), smery S, V a hore vpravo hore.
 - Pri spustení sa na sekundu ukáže **WebTopo – A simple cave surveying tool**.
@@ -110,8 +112,8 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/core.js`: protokoly, merania, geometria, exporty a importy (bez UI, testovateľné v Node).
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
-- `test/core.test.js` (`node test/core.test.js`): 41 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 154 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/core.test.js` (`node test/core.test.js`): 42 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
+- `test/ui_test.py`: 158 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

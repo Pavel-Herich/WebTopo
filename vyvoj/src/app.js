@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.26';
+  const APP_VERSION = '1.27';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -102,6 +102,7 @@
   }
   function changed(saveNow) {
     sv.modified = Date.now();
+    WT.fixStart(sv);
     geo = WT.compute(sv);
     save(saveNow);
     publishLive();
@@ -166,7 +167,7 @@
     return names.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
   };
   const attachHtml = () =>
-    '<label>Napojenie počiatočnej stanice <small>(na stanicu iného merania alebo bod modelu v Lochu; bez napojenia Loch použije GPS)</small><select id="atSv"></select></label>' +
+    '<label>Napojené na <small>(stanica iného merania alebo bod modelu v Lochu; bez napojenia Loch použije GPS)</small><select id="atSv"></select></label>' +
     '<label id="atStW">Stanica merania<select id="atSt"></select></label>' +
     '<label id="atMdW">Bod modelu v Lochu <small>(25@hlavna; dá sa vybrať aj ťuknutím v Lochu)</small><input id="atMd" autocapitalize="off" spellcheck="false"></label>';
   function attachWire(root, list, ref, selfId) {
@@ -1289,15 +1290,14 @@
   // Rozvinutie ‹ › sa riadi smerom polygónu na obrazovke (od predošlého bodu k tomuto), nie zápisom riadku.
   function stationMenu(name, rowLeg, proj) {
     let leg, from;
-    if (rowLeg) {
-      leg = rowLeg;
-      if (WT.legSign(geo, rowLeg) < 0) { name = rowLeg.from; from = rowLeg.to; } else { name = rowLeg.to; from = rowLeg.from; }
-    } else {
+    if (rowLeg) { leg = rowLeg; name = rowLeg.from; }   // riadok tabuľky: bod zo stĺpca Od, Do sa dá prepnúť
+    else {
       const inc = WT.incoming(sv, name, geo);
       leg = inc && inc.leg; from = inc && inc.from;
     }
     const ext = leg ? WT.screenExt(geo, leg) : 0;
-    let body = '<div class="mgrid ' + (proj ? 'r4' : 'r3') + '">' +
+    let body = (rowLeg ? '<div class="mgrid r2">' + mbtn('pF', 'Od', rowLeg.from, { on: true }) + mbtn('pT', 'Do', rowLeg.to) + '</div>' : '') +
+      '<div class="mgrid ' + (proj ? 'r4' : 'r3') + '">' +
       mbtn('rev', 'Otočiť ťah', leg ? leg.from + ' – ' + leg.to : 'bez ťahu', { dis: !leg }) +
       mbtn('cont', 'Pokračovať', 'z ' + name, { on: sv.cur === name }) +
       mbtn('ren', 'Premenovať', name) +
@@ -1315,11 +1315,20 @@
         mbtn('multi', 'Označiť', 'viac riadkov') +
         mbtn('del', 'Vymazať', 'riadok', { bad: true }) + '</div>';
     }
-    const m = modal('Bod ' + name, body, [], { sub: from ? 'z bodu ' + from : (name === sv.start ? 'počiatočný bod' : '') });
+    const m = modal(rowLeg ? 'Ťah ' + rowLeg.from + ' → ' + rowLeg.to : 'Bod ' + name, body, [],
+      { sub: rowLeg ? 'Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod' : from ? 'z bodu ' + from : (name === sv.start ? 'bod napojenia' : '') });
     m.el.classList.add('compact');
+    const q = k => m.el.querySelector('[data-a=' + k + ']');
     m.el.querySelector('.sh-b').addEventListener('click', async e => {
       const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return;
       const a = b.dataset.a;
+      if (a === 'pF' || a === 'pT') {
+        name = a === 'pF' ? rowLeg.from : rowLeg.to;
+        q('pF').classList.toggle('on', a === 'pF'); q('pT').classList.toggle('on', a === 'pT');
+        for (const [k, t] of [['cont', 'z ' + name], ['ren', name], ['scrap', 'od ' + name]]) if (q(k)) q(k).querySelector('small').textContent = t;
+        q('cont').classList.toggle('on', sv.cur === name);
+        return;
+      }
       close(m);
       if (a === 'rev') { snap(); WT.reverseShot(sv, leg.id); changed(); toast('Ťah teraz ' + leg.from + ' → ' + leg.to); }
       else if (a === 'cont') continueFrom(name);
@@ -1557,10 +1566,12 @@
     await loadOthers();
     const f = sv.fix || {};
     const body = '<label>Názov<input id="pName" value="' + esc(sv.name) + '"></label>' +
-      '<label>Dátum <small>(2026-12-01 alebo 1. 12. 2026)</small><input id="pDate" autocomplete="off" spellcheck="false" value="' + esc(sv.date) + '"></label>' +
-      '<div class="grid2"><label>Počiatočná stanica<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '"></label>' +
+      '<div class="grid2"><label>Dátum<input id="pDate" autocomplete="off" spellcheck="false" placeholder="2026-12-01" value="' + esc(sv.date) + '"></label>' +
       '<label>Deklinácia [°]<input id="pDecl" inputmode="decimal" value="' + WT.fmt(+sv.decl || 0, 2) + '"></label></div>' +
       '<label>Tím <small>(oddeľ čiarkou)</small><input id="pTeam" value="' + esc(sv.team) + '"></label>' +
+      '<label>Bod napojenia <small>(stanica tohto merania, ktorou sa napája na iné meranie alebo model v Lochu; k nej patrí GPS)</small>' +
+      (sv.shots.length ? '<select id="pStart">' + [...geo.pos.keys()].map(n => '<option' + (n === sv.start ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>'
+        : '<input id="pStart" autocapitalize="off" value="' + esc(sv.start) + '">') + '</label>' +
       attachHtml() + linksHtml(sv.links.length) +
       gpsBlock(sv.gps) +
       '<details id="fxBox"' + (sv.fix ? ' open' : '') + '><summary>Pevný bod (fix) pre Therion</summary>' +
@@ -1579,7 +1590,7 @@
         const g = id => el.querySelector(id).value.trim();
         const decl = num(g('#pDecl') || '0');
         if (!isFinite(decl)) throw new Error('Deklinácia musí byť číslo');
-        if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov počiatočnej stanice');
+        if (g('#pStart') && !validName(g('#pStart'))) throw new Error('Neplatný názov bodu napojenia');
         const date = g('#pDate') ? WT.parseDate(g('#pDate')) : sv.date;
         if (!date) throw new Error('Dátum zadaj ako 2026-12-01 alebo 1. 12. 2026');
         sv.name = g('#pName') || sv.name; sv.date = date; sv.decl = decl;
@@ -1652,7 +1663,7 @@
     await loadOthers();
     const cands = [sv].concat(others);
     const nm = modal('Nové meranie', '<label>Názov<input id="nName" autofocus value="Meranie ' + WT.isoDate(Date.now()) + '"></label>' +
-      '<label>Prvá stanica<input id="nSt" autocapitalize="off" value="1"></label>' +
+      '<label>Prvá stanica <small>(je aj bodom napojenia, vo Vlastnostiach merania ho zmeníš na inú stanicu)</small><input id="nSt" autocapitalize="off" value="1"></label>' +
       attachHtml() + gpsBlock(null), [
       { label: 'Zrušiť' },
       { label: 'Vytvoriť', cls: 'pri', onClick: async el => {
@@ -1670,15 +1681,15 @@
     const getAttach = attachWire(nm.el, cands, '', null);
   }
 
-  // ---------------- GPS počiatočnej stanice ----------------
-  // Poloha telefónu (WGS 84) sa číta opakovane, ostane najpresnejšia; patrí k počiatočnej stanici.
+  // ---------------- GPS bodu napojenia ----------------
+  // Poloha telefónu (WGS 84) sa číta opakovane, ostane najpresnejšia; patrí k bodu napojenia (stanica sa uloží s ňou).
   // Loch z nej vypočíta S-JTSK a výšku a meranie napojí na model, ak nie je napojené na bod.
   function gpsText(g) {
     if (!g) return 'Bez GPS. Na povrchu (vchod, závrt) ho odčítaj – Loch potom meranie napojí na model podľa polohy.';
     const h = WT.gpsSeaLevel(g);
-    return WT.fmtLatLon(g) + (h == null ? ' · bez výšky' : ' · ' + WT.fmt(h, 0) + ' m n. m.') + ' · presnosť ±' + WT.fmt(g.acc, 0) + ' m';
+    return 'Stanica ' + g.st + ': ' + WT.fmtLatLon(g) + (h == null ? ' · bez výšky' : ' · ' + WT.fmt(h, 0) + ' m n. m.') + ' · presnosť ±' + WT.fmt(g.acc, 0) + ' m';
   }
-  const gpsBlock = g => '<div class="gpsbox"><b>GPS počiatočnej stanice</b><p id="gpsTxt" class="note">' + esc(gpsText(g)) + '</p>' +
+  const gpsBlock = g => '<div class="gpsbox"><b>GPS bodu napojenia</b><p id="gpsTxt" class="note">' + esc(gpsText(g)) + '</p>' +
     '<div class="row gap"><button type="button" class="btn sm" id="gpsGo">' + (g ? 'Odčítať znova' : 'Odčítať GPS') + '</button>' +
     '<button type="button" class="btn sm" id="gpsDel"' + (g ? '' : ' hidden') + '>Zmazať GPS</button></div></div>';
   function gpsWidget(el, initial, stName, onChange) {
@@ -1824,14 +1835,14 @@
       '<p><b>Pripojenie.</b> Ťukni na <i>Pripojiť</i> vpravo hore. DistoX2 najprv spáruj v systéme (PIN 0000), BLE prístroje nie. Prístroj vyberieš len prvýkrát; po výpadku aj po spustení appky sa pripája sám. Funguje v Chrome na Androide; iPhone nemá Web Serial ani Web Bluetooth.</p>' +
       '<p><b>Zámery.</b> Každý zámer ide z aktuálnej stanice (Od). Tri zhodné zámery za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní.</p>' +
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
-      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania); + ho pridá hneď. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
+      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania); + ho pridá hneď. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
-      '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) počiatočnej stanice. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
-      '<p><b>Spojené merania.</b> Vo Vlastnostiach merania: Napojenie počiatočnej stanice (meranie → stanica) a Ďalšie spojenia pre slučky. 3D ukáže spojené merania fialovo a uzáver slučky červeno; polohy sa nevyrovnávajú. Export → Balík spojených meraní dá Therionu všetky merania s equate – ten slučku vyrovná aj s kresbou.</p>' +
-      '<p><b>3D.</b> Štvrtá záložka: ťahanie otáča, dva prsty približujú, dvojité ťuknutie ukáže celé. Dole Pôdorys, Bokom a tie isté tlačidlá ako v náčrte. Hore je dĺžka a denivelácia (' + UPDN + '), pod ňou výška nad a pod počiatočnou stanicou.</p>' +
-      '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky merania sa po každom zámere ukážu v 3D modeli, každé napojené na bod modelu, na stanicu iného merania (pri založení, vo Vlastnostiach merania alebo ťuknutím v Lochu) alebo podľa GPS počiatočnej stanice.</p>' +
+      '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) bodu napojenia. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
+      '<p><b>Spojené merania.</b> Vo Vlastnostiach merania: Bod napojenia (ktorákoľvek stanica merania), Napojené na (meranie → stanica alebo bod modelu v Lochu) a Ďalšie spojenia pre slučky. 3D ukáže spojené merania fialovo a uzáver slučky červeno; polohy sa nevyrovnávajú. Export → Balík spojených meraní dá Therionu všetky merania s equate – ten slučku vyrovná aj s kresbou.</p>' +
+      '<p><b>3D.</b> Štvrtá záložka: ťahanie otáča, dva prsty približujú, dvojité ťuknutie ukáže celé. Dole Pôdorys, Bokom a tie isté tlačidlá ako v náčrte. Hore je dĺžka a denivelácia (' + UPDN + '), pod ňou výška nad a pod bodom napojenia.</p>' +
+      '<p><b>Loch.</b> Menu → Zobraz v 3D v Lochu: všetky merania sa po každom zámere ukážu v 3D modeli, každé napojené na bod modelu, na stanicu iného merania (pri založení, vo Vlastnostiach merania alebo ťuknutím v Lochu) alebo podľa GPS bodu napojenia.</p>' +
       '<p><b>Offline.</b> Po prvom otvorení funguje bez signálu. Dáta sa ukladajú v telefóne po každom zámere; pravidelne si rob export.</p>' +
       '</div>', [{ label: 'Rozumiem', cls: 'pri' }]);
   }

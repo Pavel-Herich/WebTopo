@@ -402,6 +402,35 @@ ok('dátum z textu (Vlastnosti merania)', () => {
   assert.deepStrictEqual(['', '2026-13-01', '31.11.2026', '29.2.2026', '12/01/2026', 'zajtra'].map(WT.parseDate), [null, null, null, null, null, null]);
 });
 
+ok('bod napojenia: meranie začaté inou stanicou ako 1 (pd22) – 3D, Loch, kresba na mieste', () => {
+  const s = WT.newSurvey('T');
+  WT.setCurrent(s, 'pd22');
+  for (let k = 0; k < 3; k++) WT.addMeasurement(s, { d: 5.118, a: 67.8, i: -18.9 });
+  for (let k = 0; k < 3; k++) WT.addMeasurement(s, { d: 3, a: 120, i: 0 });
+  s.sketch.plan.push({ id: 'x', col: 'black', anc: '1', o: [0, 0], pts: [1, 2, 3, 4] });
+  s.gps = { lat: 49, lon: 19.6, h: 800, acc: 5, st: '1', t: 0 };
+  s.start = '1';   // napr. Od prvého riadku prepísané v tabuľke – bod napojenia ostal 1
+  const g0 = WT.compute(s);
+  assert.strictEqual(new Set([...g0.pos.values()].map(p => p.comp)).size, 2, 'predtým: 1 osamote');
+  const before = WT.strokeAbs(s.sketch.plan[0], g0, 'plan');
+  assert.strictEqual(WT.fixStart(s), true);
+  assert.strictEqual(s.start, 'pd22'); assert.strictEqual(s.gps.st, 'pd22');
+  const g = WT.compute(s);
+  assert.strictEqual(g.pos.has('1'), false); assert.strictEqual(new Set([...g.pos.values()].map(p => p.comp)).size, 1);
+  assert.strictEqual(s.sketch.plan[0].anc, 'pd22'); assert.deepStrictEqual(WT.strokeAbs(s.sketch.plan[0], g, 'plan'), before);
+  assert.strictEqual(WT.toLive(s).stations.length, 3);
+  assert.strictEqual(WT.fixStart(s), false, 'platný bod napojenia sa nemení');
+  // ktorákoľvek stanica: Loch a 3D počítajú od nej
+  s.start = 'pd23'; const L = WT.toLive(s);
+  assert.deepStrictEqual(L.stations.find(x => x[0] === 'pd23').slice(1), [0, 0, 0]);
+  assert.strictEqual(WT.fixStart(s), false);
+  // premenovanie presunie aj GPS
+  WT.renameStation(s, 'pd22', 'P22'); assert.strictEqual(s.gps.st, 'P22');
+  // normalizeSurvey (načítanie zálohy) to opraví tiež
+  const raw = JSON.parse(JSON.stringify(s)); raw.start = '1';
+  assert.strictEqual(WT.normalizeSurvey(raw).start, raw.shots[0].from);
+});
+
 // ---------------- spojenia meraní ----------------
 function linkedFixture() {
   const leg = (s, d, a, i) => { for (let k = 0; k < 3; k++) WT.addMeasurement(s, { d, a, i }); };
