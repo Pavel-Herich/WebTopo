@@ -123,9 +123,12 @@ body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{
 body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
 #tools .tb:disabled{opacity:.35}
 #tentry{display:none}#tentry.open{display:table-row-group}
-.skh{position:absolute;left:2px;top:2px;display:flex;gap:0;z-index:3}
-.skh button{width:44px;height:44px;border:0;padding:0;background:transparent;color:#263238;display:grid;place-items:center;touch-action:manipulation}
-.skh button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
+body.kb #tools,body.kb #tabs{display:none}
+/* späť a tam v náčrte: aktívna plocha len tesný kruh okolo ikony, nech nezavadzia kresleniu */
+.skh{position:absolute;left:6px;top:6px;display:flex;gap:6px;z-index:3}
+.skh button{width:30px;height:30px;border:0;border-radius:50%;padding:0;background:transparent;color:#263238;display:grid;place-items:center;touch-action:manipulation}
+.skh button:active:not(:disabled){background:#26323822}
+.skh button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
 .skh button:disabled{opacity:.25}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}

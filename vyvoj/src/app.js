@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.28';
+  const APP_VERSION = '1.29';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -68,8 +68,31 @@
     });
   }
 
-  // ---------------- krok späť a tam pre dáta (merania, úpravy, mazanie, stanice) ----------------
-  let undoData = [], redoData = [];
+  // ---------------- krok späť a tam ----------------
+  // Dáta (merania, úpravy, mazanie, stanice, rozvinutie) majú zásobník stavov, kresba každého náčrtu svoj.
+  // Poradie krokov je spoločné: hU / hR = 'd' (dáta), 'plan', 'elev'. V tabuľke sa vracajú len dáta,
+  // v náčrte dáta aj kresba toho náčrtu (napr. rozvinutie zmenené v reze sa vráti v reze).
+  let undoData = [], redoData = [], hU = [], hR = [];
+  function histPush(k) {
+    hU.push(k); if (hU.length > 300) hU.shift();
+    hR = []; redoData = [];   // nová zmena: krok tam už nie je
+    if (planView) planView.redo = [];
+    if (elevView) elevView.redo = [];
+    syncUndo();
+  }
+  const viewOf = k => k === 'plan' ? planView : elevView;
+  function histStep(dir, kinds) {
+    const from = dir < 0 ? hU : hR, to = dir < 0 ? hR : hU;
+    for (let k = from.length - 1; k >= 0; k--) {
+      const x = from[k];
+      if (!kinds.includes(x)) continue;
+      from.splice(k, 1);
+      const ok = x === 'd' ? (dir < 0 ? undoDataStep() : redoDataStep()) : (dir < 0 ? viewOf(x).doUndo() : viewOf(x).doRedo());
+      if (ok) { to.push(x); syncUndo(); toast(dir < 0 ? 'Krok späť' : 'Krok tam'); return; }
+    }
+    syncUndo();
+    toast(dir < 0 ? 'Nie je čo vrátiť' : 'Nie je čo zopakovať');
+  }
   function dataState() {
     const anc = [];
     for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) anc.push([st.id, st.anc]);
@@ -79,22 +102,21 @@
     if (!sv) return;
     undoData.push(dataState());
     if (undoData.length > 60) undoData.shift();
-    redoData = [];   // nová zmena: krok tam už nie je
-    syncUndo();
+    histPush('d');
   }
   function undoDataStep() {
     if (editing) finishEdit(false);
     const j = undoData.pop();
-    if (!j) { toast('Nie je čo vrátiť'); return; }
+    if (!j) return false;
     redoData.push(dataState());
-    restoreData(j); toast('Krok späť');
+    restoreData(j); return true;
   }
   function redoDataStep() {
     if (editing) finishEdit(false);
     const j = redoData.pop();
-    if (!j) { toast('Nie je čo zopakovať'); return; }
+    if (!j) return false;
     undoData.push(dataState());
-    restoreData(j); toast('Krok tam');
+    restoreData(j); return true;
   }
   function restoreData(j) {
     const o = JSON.parse(j);
@@ -107,9 +129,15 @@
     syncUndo(); changed(true);
   }
   function syncUndo() {
+    const has = (L, kinds) => L.some(x => kinds.includes(x));
     const u = document.getElementById('tDUndo'), r = document.getElementById('tDRedo');
-    if (u) u.disabled = !undoData.length;
-    if (r) r.disabled = !redoData.length;
+    if (u) u.disabled = !has(hU, ['d']);
+    if (r) r.disabled = !has(hR, ['d']);
+    for (const v of [planView, elevView]) {
+      const h = v && v.cv.parentElement.querySelector('.skh');
+      if (!h) continue;
+      h.querySelector('.skU').disabled = !has(hU, ['d', v.proj]); h.querySelector('.skR').disabled = !has(hR, ['d', v.proj]);
+    }
   }
   let saveT = 0, saving = Promise.resolve();
   const devLogLines = [];
@@ -1273,20 +1301,14 @@
       this.stroke = null;
       changed();
     }
-    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); this.redo = []; this.syncHist(); }
+    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); histPush(this.proj); }
     doUndo() {
-      if (!this.undo.length) { toast('Nie je čo vrátiť'); return; }
-      this.redo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.undo.pop(); this.syncHist(); changed();
+      if (!this.undo.length) return false;
+      this.redo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.undo.pop(); changed(); return true;
     }
     doRedo() {
-      if (!this.redo.length) { toast('Nie je čo zopakovať'); return; }
-      this.undo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.redo.pop(); this.syncHist(); changed();
-    }
-    // späť a tam vľavo hore nad náčrtom
-    syncHist() {
-      const h = this.cv.parentElement.querySelector('.skh');
-      if (!h) return;
-      h.querySelector('.skU').disabled = !this.undo.length; h.querySelector('.skR').disabled = !this.redo.length;
+      if (!this.redo.length) return false;
+      this.undo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.redo.pop(); changed(); return true;
     }
     eraseAt(p) {
       const list = sv.sketch[this.proj], r = 14;
@@ -1763,7 +1785,7 @@
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
     publishLive();
     if (isNew) await save(true);
-    planView.undo = []; elevView.undo = []; planView.redo = []; elevView.redo = []; planView.syncHist(); elevView.syncHist(); sel = null; undoData = []; redoData = []; editing = null;
+    planView.undo = []; elevView.undo = []; planView.redo = []; elevView.redo = []; sel = null; undoData = []; redoData = []; hU = []; hR = []; syncUndo(); editing = null;
     planView.v = null; elevView.v = null;
     planView.resize(); elevView.resize();
     renderAll(); scrollTableEnd();
@@ -2139,8 +2161,8 @@
       if (curView === 'vData') {
         if (b.id === 'tAddRow') openEntry();
         else if (b.id === 'tSurvey') surveyProps();
-        else if (b.id === 'tDUndo') undoDataStep();
-        else if (b.id === 'tDRedo') redoDataStep();
+        else if (b.id === 'tDUndo') histStep(-1, ['d']);
+        else if (b.id === 'tDRedo') histStep(1, ['d']);
         return;
       }
       if (curView === 'v3D') {
@@ -2168,7 +2190,13 @@
     document.querySelectorAll('#tabs [data-v]').forEach(b => { b.innerHTML = ICON[b.dataset.v]; b.onclick = () => showView(b.dataset.v); });
     $('#v3Links').onclick = () => { S.v3Links = S.v3Links === false; saveSettings(); if (view3d) view3d.fit(); };
     // na šírku: horné lišty ostávajú, spodné panely idú na fyzický spodok telefónu (bok obrazovky)
+    let baseW = window.innerWidth, baseH = window.innerHeight;
     const orient = () => {
+      const ae = document.activeElement, ed = !!ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable);
+      if (!ed || window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; }
+      const kb = ed && window.innerHeight < baseH - 120;   // otvorená klávesnica: na výšku ostane na výšku
+      document.body.classList.toggle('kb', kb);
+      if (kb) return;
       const land = window.innerWidth > window.innerHeight && window.innerHeight < 600;
       const o = screen.orientation, ang = o && typeof o.angle === 'number' ? o.angle : (typeof window.orientation === 'number' ? window.orientation : 90);
       document.body.classList.toggle('land', land);
@@ -2243,7 +2271,7 @@
     for (const s of document.querySelectorAll('.skh')) {
       s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
       const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
-      s.querySelector('.skU').onclick = () => v().doUndo(); s.querySelector('.skR').onclick = () => v().doRedo();
+      s.querySelector('.skU').onclick = () => histStep(-1, ['d', v().proj]); s.querySelector('.skR').onclick = () => histStep(1, ['d', v().proj]);
     }
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => {
