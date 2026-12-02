@@ -84,7 +84,9 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 
 ## Práca v jaskyni
 
-- Hore je len názov merania, **↶ Späť** (krok späť v dátach) a prístroj. Posledný prázdny riadok tabuľky je nový ručný zámer: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania; + sa vtedy zafarbí), tlačidlo + ho pridá hneď. Číslo stanice v ňom je aktuálna stanica: ťuknutím zmeníš ju aj názov ďalšej (ide to aj cez bod v náčrte). Šípka ›/‹ na konci je smer nového ťahu v reze. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
+- Hore je len názov merania a prístroj. Tabuľka má stĺpce ako zápisník a PocketTopo: **Od, Do, Azimut, Sklon, Dĺžka**.
+- **Panel tabuľky** nad záložkami: vľavo **+ riadok** a **Meranie** (Vlastnosti merania), vpravo **↶ späť** a **↷ tam** pre dáta, na tých istých miestach ako terčík a celé v náčrte. V pôdoryse a reze sú ↶ späť a ↷ tam pre kresbu vľavo hore, bez pozadia.
+- **+ riadok** pridá na koniec tabuľky prázdny riadok na ručný zápis (Do, Azimut, Sklon, Dĺžka); keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania; + sa vtedy zafarbí), tlačidlo + ho pridá hneď. Prázdny riadok po odchode zmizne. Číslo stanice v ňom je aktuálna stanica: ťuknutím zmeníš ju aj názov ďalšej (ide to aj cez bod v náčrte). Šípka ›/‹ na konci je smer nového ťahu v reze. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
 - **Menu riadku ťahu** (šípka na konci riadku): vybraný je bod zo stĺpca **Od**, na bod **Do** sa dá prepnúť. Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Pri meraní dozadu (pd23 → pd22, pd23 je nový bod) je to hneď správny bod; pri meraní dopredu (1 → 2) treba na pokračovanie z 2 prepnúť na Do.
 - Každý zámer ide z aktuálnej stanice. **3 zhodné zámery** (±5 cm, ±1,7°) = ťah a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní. Tolerancie a počet zámerov (2/3/vypnuté) sú v Nastaveniach.
 - **Denivelácia** (rozdiel najvyššej a najnižšej stanice) je v 3D náhľade, v zozname meraní a v Menu, tam aj s najvyšším a najnižším miestom voči bodu napojenia. Dvojšípka je kreslená čiarou v hrúbke písma, nie znakom ↕ (v Androide by mohol byť ako emoji).
@@ -97,7 +99,7 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 ## Export a import
 
 - **Balík pre Therion (.zip):**
-  - `.th`: centreline, `data normal from to length compass clino`, zámery ako `-`, `extend left/right`, dátum, tím, deklinácia a fix.
+  - `.th`: centreline, `data normal from to compass clino tape` (poradie ako v tabuľke), zámery ako `-`, `extend left/right`, dátum, tím, deklinácia a fix.
   - `_p.th2` / `_e.th2`: jeden súbor na projekciu, scrapy s bodmi staníc, mierkou v hlavičke (`-scale [0 0 787.402 0 0 0 10 0 m]`) a vloženým `.xvi` podkladom (náčrt, ťahy, zámery, mriežka 1 m) pre xtherion a PreTherion.
   - `.xvi` je v 78,74 jednotkách na meter, rovnako ako PocketTopo podklad. PreTherion z neho aj zo scrapov načíta mierku 0,0127 m na jednotku.
   - `_hlavny.th` a `.thconfig`: survey so vstupmi a mapami (scrapy cez `break`), stačí spustiť `therion <názov>.thconfig`.
@@ -113,7 +115,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 42 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 158 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 168 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

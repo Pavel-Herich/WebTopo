@@ -1,6 +1,6 @@
 # UI test WebTopo v Chrome (mobilný viewport) s falošným DistoX2 cez Web Serial a falošným BLE prístrojom.
 # python3 test/ui_test.py <dist_dir> <out_dir>
-import sys, os, json, time, threading, zipfile, io, functools, http.server, socketserver
+import sys, os, re, json, time, threading, zipfile, io, functools, http.server, socketserver
 from playwright.sync_api import sync_playwright
 
 DIST, OUT = sys.argv[1], sys.argv[2]
@@ -146,14 +146,29 @@ with sync_playwright() as p:
     check('ACK so sekvenčným bitom', [a[0] for a in acks[:3]] == [0x55, 0xd5, 0x55], acks[:3])
     check('aktuálna stanica 4 → 5', st['cur'] == '4' and st['next'] == '5', st)
     page.screenshot(path=f'{OUT}/03_data.png')
-    tb_ = {k: page.locator(k).bounding_box() for k in ('#svName', '#btnUndoData', '#devPill')}
-    check('hlavička: len názov, Späť vľavo od Pripojiť, bez riadku Od → Do', page.inner_text('#title').strip() == page.evaluate('WTapp.survey.name')
-          and tb_['#svName']['x'] < tb_['#btnUndoData']['x'] < tb_['#devPill']['x'] and abs(tb_['#btnUndoData']['y'] - tb_['#devPill']['y']) < 10
-          and page.locator('#stBar').count() == 0, tb_)
+    tb_ = {k: page.locator(k).bounding_box() for k in ('#svName', '#devPill')}
+    check('hlavička: len názov a prístroj (späť a tam sú dole)', page.inner_text('#title').strip() == page.evaluate('WTapp.survey.name')
+          and tb_['#svName']['x'] < tb_['#devPill']['x'] and page.locator('#btnUndoData').count() == 0 and page.locator('#stBar').count() == 0, tb_)
+    hd = page.evaluate("[...document.querySelectorAll('#tblWrap thead th')].map(x => x.textContent.trim()).filter(x => x)")
+    rw = page.evaluate("[...document.querySelector('#tbody tr.leg').querySelectorAll('td[data-f]')].map(x => x.dataset.f)")
+    check('poradie stĺpcov: Od, Do, Azimut, Sklon, Dĺžka', hd == ['Od', 'Do', 'Azimut', 'Sklon', 'Dĺžka'] and rw == ['from', 'to', 'a', 'i', 'd', 'ext'], (hd, rw))
+    vis = page.evaluate("[...document.querySelectorAll('#tools button')].filter(b => b.offsetParent).map(b => b.id)")
+    tbD, tabsD = page.locator('#tools').bounding_box(), page.locator('#tabs').bounding_box()
+    check('tabuľka: panel nad záložkami – + riadok, Meranie vľavo, späť a tam vpravo', vis == ['tAddRow', 'tSurvey', 'tDUndo', 'tDRedo']
+          and abs(tbD['y'] + tbD['height'] - tabsD['y']) < 2 and page.locator('#tAddRow').bounding_box()['x'] < tbD['x'] + 12
+          and page.locator('#tDRedo').bounding_box()['x'] + 38 > tbD['x'] + tbD['width'] - 12, (vis, tbD, tabsD))
+    check('prázdny riadok na konci len po + riadok', not page.is_visible('#enD'))
+    page.click('#tAddRow'); page.wait_for_timeout(100)
+    check('+ riadok: riadok na konci, kurzor v Do', page.is_visible('#enD') and page.evaluate('document.activeElement.id') == 'enTo'
+          and page.evaluate("[...document.querySelectorAll('tr.entry input')].map(x => x.id)") == ['enTo', 'enA', 'enI', 'enD'])
     eb = page.locator('tr.entry td').nth(3).bounding_box(); lb = page.locator('#tbody tr').last.locator('td').nth(3).bounding_box()
     st_ = page.evaluate('''(() => { const i = getComputedStyle(document.querySelector('#enD')), b = getComputedStyle(document.querySelector('#enAdd'));
       return { ib: i.borderTopStyle, ibg: i.backgroundColor, bbg: b.backgroundColor }; })()''')
     check('posledný riadok ako prázdny riadok tabuľky (bez rámčekov, obyčajné +)', st_['ib'] == 'none' and st_['ibg'] == 'rgba(0, 0, 0, 0)' and st_['bbg'] == 'rgba(0, 0, 0, 0)' and abs(eb['height'] - lb['height']) < 3, (st_, eb['height'], lb['height']))
+    page.click('#tblWrap thead'); page.wait_for_timeout(100)
+    check('prázdny riadok po odchode zmizne', not page.is_visible('#enD'))
+    page.click('#tSurvey'); page.wait_for_selector('#pName')
+    check('Meranie otvorí Vlastnosti merania', page.is_visible('#pName')); page.click('.modal:last-child .sheet .x')
 
     # výpadok spojenia → automatické znovupripojenie
     page.evaluate('__port.failNext = 1; __port.drop()')
@@ -230,13 +245,19 @@ with sync_playwright() as p:
     n_plan = page.evaluate('WTapp.survey.sketch.plan.length')
     check('kreslenie v pôdoryse', n_plan == 2, n_plan)
     page.screenshot(path=f'{OUT}/04_podorys.png')
-    page.click('#tools #tUndo')
-    check('späť (undo)', page.evaluate('WTapp.survey.sketch.plan.length') == 1)
+    sk = page.locator('#vPlan .skh').bounding_box(); cvb = page.locator('#cvPlan').bounding_box()
+    check('náčrt: späť a tam vľavo hore bez pozadia, nie v paneli', sk['x'] - cvb['x'] < 8 and sk['y'] - cvb['y'] < 8 and page.locator('#tUndo').count() == 0
+          and page.evaluate("getComputedStyle(document.querySelector('#vPlan .skU')).backgroundColor") == 'rgba(0, 0, 0, 0)' and page.is_disabled('#vPlan .skR'), sk)
+    page.click('#vPlan .skU')
+    check('späť (undo)', page.evaluate('WTapp.survey.sketch.plan.length') == 1 and not page.is_disabled('#vPlan .skR'))
+    page.click('#vPlan .skR')
+    check('tam (redo) vráti čiaru', page.evaluate('WTapp.survey.sketch.plan.length') == 2 and page.is_disabled('#vPlan .skR'))
+    page.click('#vPlan .skU')
     # guma
     page.click('#tools [data-tool=erase]')
     page.mouse.move(cx - 80, cy - 70); page.mouse.down(); page.mouse.move(cx + 60, cy - 50, steps=12); page.mouse.up()
     check('guma zmaže čiaru', page.evaluate('WTapp.survey.sketch.plan.length') == 0)
-    page.click('#tools #tUndo')
+    page.click('#vPlan .skU')
     # --- ťuknutie na bod v náčrte: kontextové menu ---
     page.click('#tPen')
     n_before = page.evaluate('WTapp.survey.sketch.plan.length')
@@ -299,7 +320,7 @@ with sync_playwright() as p:
     check('späť do scrapu 2 cez dlhé podržanie a Pokračovať', page.evaluate('WTapp.survey.act.plan') == 'p2' and page.evaluate('WTapp.survey.cur') == lg['to'])
     # --- okno nad klávesnicou ---
     page.click('#tabs [data-v=vData]')
-    page.click('#enFrom')
+    page.click('#tAddRow'); page.click('#enFrom')
     page.focus('#sdNext')
     page.set_viewport_size({'width': 412, 'height': 380})   # klávesnica zaberie spodok obrazovky
     page.wait_for_timeout(500)
@@ -333,11 +354,16 @@ with sync_playwright() as p:
     check('neplatná hodnota sa nezapíše', abs(page.evaluate("WTapp.survey.shots.filter(x => x.to)[0].a") - 263.2) < 0.5)
     page.screenshot(path=f'{OUT}/05b_uprava.png')
     # krok späť vráti úpravu dĺžky
-    page.click('#btnUndoData')
+    page.click('#tDUndo')
     d1 = page.evaluate("WTapp.survey.shots.filter(x => x.to)[0].d")
     check('krok späť v dátach', abs(d1 - 5.38) < 0.01, d1)
+    page.click('#tDRedo')
+    d2 = page.evaluate("WTapp.survey.shots.filter(x => x.to)[0].d")
+    page.click('#tDUndo')
+    check('krok tam v dátach a znova späť', abs(d2 - 5.38) > 0.01 and abs(page.evaluate("WTapp.survey.shots.filter(x => x.to)[0].d") - 5.38) < 0.01, d2)
     # posledný riadok: nové meranie
     cur0 = page.evaluate('WTapp.survey.cur')
+    page.click('#tAddRow')
     check('posledný riadok ukazuje aktuálny bod', page.inner_text('#enFrom') == cur0, (page.inner_text('#enFrom'), cur0))
     n0 = page.evaluate('WTapp.survey.shots.length')
     page.fill('#enD', '1,5'); page.fill('#enA', '90'); page.fill('#enI', '-3'); page.press('#enI', 'Enter')
@@ -354,19 +380,22 @@ with sync_playwright() as p:
     check('počas písania sa nepridá', page.evaluate('WTapp.survey.shots.length') == nA)
     page.wait_for_timeout(800)
     lA = page.evaluate('WTapp.survey.shots.slice(-1)[0]')
-    check('po chvíli bez písania sa pridá sám, bez +', page.evaluate('WTapp.survey.shots.length') == nA + 1 and lA['i'] == 12 and lA['a'] == 45 and page.evaluate("document.activeElement.id") == 'enD' and 'ready' not in page.get_attribute('#enAdd', 'class'), lA)
+    check('po chvíli bez písania sa pridá sám, bez +', page.evaluate('WTapp.survey.shots.length') == nA + 1 and lA['i'] == 12 and lA['a'] == 45 and page.evaluate("document.activeElement.id") == 'enA' and 'ready' not in page.get_attribute('#enAdd', 'class'), lA)
     page.fill('#enD', '4'); page.fill('#enA', '90'); page.fill('#enI', '0'); page.click('#tblWrap thead')
+    check('po pridaní odchodom riadok zmizne', not page.is_visible('#enD'))
+    page.click('#tAddRow')
     check('odchodom z riadku sa pridá', page.evaluate('WTapp.survey.shots.length') == nA + 2)
     page.fill('#enI', '5'); page.fill('#enA', '180'); page.fill('#enD', '6'); page.press('#enD', 'Enter')
     check('Ďalej v poli dĺžky pri vyplnenom riadku pridá', page.evaluate('WTapp.survey.shots.length') == nA + 3 and page.evaluate('WTapp.survey.shots.slice(-1)[0].d') == 6)
-    page.fill('#enD', '7'); page.press('#enD', 'Enter')
-    check('neúplný riadok: Ďalej len prejde na azimut', page.evaluate('WTapp.survey.shots.length') == nA + 3 and page.evaluate("document.activeElement.id") == 'enA')
-    page.fill('#enD', ''); page.click('#tblWrap thead')
-    for k in range(5): page.click('#btnUndoData')
+    page.fill('#enA', '7'); page.press('#enA', 'Enter')
+    check('neúplný riadok: Ďalej z azimutu prejde na sklon', page.evaluate('WTapp.survey.shots.length') == nA + 3 and page.evaluate("document.activeElement.id") == 'enI')
+    page.fill('#enA', ''); page.click('#tblWrap thead')
+    for k in range(5): page.click('#tDUndo')
     check('krok späť odstráni ručné riadky', page.evaluate('WTapp.survey.shots.length') == n0 and page.evaluate('WTapp.survey.cur') == cur0)
     check('tlačidlo Ručne zmizlo', page.locator('#btnShot').count() == 0)
     # --- viac riadkov ---
     curM = page.evaluate('WTapp.survey.cur'); nM = page.evaluate('WTapp.survey.shots.length')
+    page.click('#tAddRow')
     for v in (('3', '50', '1'), ('3,03', '50,4', '1,2'), ('5', '200', '0')):
         page.fill('#enD', v[0]); page.fill('#enA', v[1]); page.fill('#enI', v[2]); page.press('#enI', 'Enter')
     rows = page.locator('#tbody tr')
@@ -390,7 +419,7 @@ with sync_playwright() as p:
     n1 = page.evaluate('WTapp.survey.shots.length')
     page.click('#mDel'); page.wait_for_selector('.modal .btn.bad:has-text("Vymazať")'); page.click('.modal .btn.bad:has-text("Vymazať")')
     check('vymazanie označených riadkov s potvrdením', page.evaluate('WTapp.survey.shots.length') == n1 - 2 and not page.locator('#mbar').is_visible())
-    for _ in range(5): page.click('#btnUndoData')
+    for _ in range(5): page.click('#tDUndo')
     check('krok späť vráti stav pred viac riadkami', page.evaluate('WTapp.survey.shots.length') == nM and page.evaluate('WTapp.survey.cur') == curM, page.evaluate('WTapp.survey.shots.length'))
     # --- export balíka ---
     page.click('#tabs [data-v=vData]')
@@ -409,7 +438,7 @@ with sync_playwright() as p:
     import os as _os
     _os.makedirs(f'{OUT}/export', exist_ok=True); z.extractall(f'{OUT}/export')
     th = z.read([n for n in names if n.endswith('.th')][0]).decode()
-    check('.th: ťahy, zámery a extend', '1 2 5.380' in th and ' - 1.850 ' in th and 'extend left' in th, th.splitlines()[5:9])
+    check('.th: ťahy, zámery a extend (from to compass clino tape)', 'data normal from to compass clino tape' in th and re.search(r'\n  1 2 [\d.]+ -?[\d.]+ 5\.380', th) and '1 - 300.00 2.00 1.850' in th and 'extend left' in th, th.splitlines()[5:9])
     open(f'{OUT}/export.th', 'w').write(th)
     page.click('.sheet .x')
 
@@ -562,7 +591,7 @@ with sync_playwright() as p:
     page.click('.sheet .x')
 
     # --- dialógy na snímky ---
-    page.click('#enFrom'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/10_stanice.png'); page.click('.sheet .x')
+    page.click('#tAddRow'); page.click('#enFrom'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/10_stanice.png'); page.click('.sheet .x')
     page.click('#tbody tr.leg >> nth=2 >> td.mn'); page.wait_for_timeout(300); page.screenshot(path=f'{OUT}/11_menu_riadku.png'); page.click('.sheet .x')
     page.click('#devPill'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/12_pristroj_dialog.png'); page.click('.sheet .x')
 
@@ -577,7 +606,7 @@ with sync_playwright() as p:
     check('na šírku: farby vedľa panela', pb['x'] + pb['width'] <= tl['x'] + 1 and pb['y'] >= 0, pb)
     page.screenshot(path=f'{OUT}/13_sirka_podorys.png'); page.click('#tPen')
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/14_sirka_data.png')
-    check('na šírku: v dátach horné lišty hore', page.locator('#top').bounding_box()['width'] > 800 and page.locator('#btnUndoData').bounding_box()['y'] < 80 and page.locator('#tblWrap').bounding_box()['y'] < 120)
+    check('na šírku: v dátach horné lišty hore', page.locator('#top').bounding_box()['width'] > 800 and page.locator('#tDUndo').is_visible() and page.locator('#tblWrap').bounding_box()['y'] < 120)
     page.evaluate("Object.defineProperty(screen.orientation, 'angle', { configurable: true, get: () => 270 }); WTapp.orient()"); page.wait_for_timeout(200)
     tb = page.locator('#tabs').bounding_box()
     check('na šírku otočené na druhú stranu: panely vľavo', page.evaluate("document.body.classList.contains('land-l')") and tb['x'] < 20, tb)
@@ -664,7 +693,8 @@ with sync_playwright() as p:
       for (const g of document.querySelectorAll('.modal:last-child .grid2')) { const w = [...g.children].map(c => Math.round(c.getBoundingClientRect().width)); if (Math.max(...w) - Math.min(...w) > 1) bad.push('grid ' + w); }
       return bad; })()''')
     check('Vlastnosti merania: polia sa neprekrývajú', lay == [], lay)
-    check('dátum je obyčajné textové pole', page.evaluate("document.querySelector('#pDate').type") == 'text' and page.evaluate("document.querySelector('#pDate').getBoundingClientRect().height") == page.evaluate("document.querySelector('#pName').getBoundingClientRect().height"))
+    check('dátum je obyčajné textové pole', page.evaluate("document.querySelector('#pDate').type") == 'text' and abs(page.evaluate("document.querySelector('#pDate').getBoundingClientRect().height - document.querySelector('#pName').getBoundingClientRect().height")) < 0.5,
+          page.evaluate("['#pDate', '#pName'].map(k => document.querySelector(k).getBoundingClientRect().height)"))
     d0 = page.evaluate('WTapp.survey.date')
     page.fill('#pDate', '31.11.2026'); page.click('.modal:last-child .btn.pri:has-text("Uložiť")'); page.wait_for_timeout(200)
     check('neplatný dátum sa neuloží', page.locator('.modal').count() >= 1 and page.evaluate('WTapp.survey.date') == d0)

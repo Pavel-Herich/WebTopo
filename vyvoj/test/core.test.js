@@ -164,7 +164,8 @@ ok('Náčrt po importe sedí na pôvodných súradniciach', () => {
 ok('Export .th = to isté ako demo.th z Therionu (rovnaké zámery, ťahy, extend)', () => {
   const th = WT.toTherion(demo);
   const mine = th.split('\n').map(x => x.trim()).filter(x => /^\S+ \S+ [-\d.]+ [-\d.]+ [-\d.]+/.test(x) && !/^(date|data|team|declination|fix)/.test(x))
-    .map(x => { const f = x.split(/\s+/); return [f[0], f[1], (+f[3]).toFixed(2), (+f[4]).toFixed(2), (+f[2]).toFixed(3)].join(' '); });
+    .map(x => { const f = x.split(/\s+/); return [f[0], f[1], (+f[2]).toFixed(2), (+f[3]).toFixed(2), (+f[4]).toFixed(3)].join(' '); });
+  assert(th.includes('  data normal from to compass clino tape'));
   const ref = fs.readFileSync(path.join(demoDir, 'demo.th'), 'utf8').split('\n').map(x => x.trim())
     .filter(x => /^\d/.test(x)).map(x => { const f = x.split(/\s+/); return [f[0], f[1], (+f[2]).toFixed(2), (+f[3]).toFixed(2), (+f[4]).toFixed(3)].join(' '); });
   assert.deepStrictEqual(mine, ref.filter(x => !x.startsWith('503.0 600123')));

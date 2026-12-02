@@ -105,10 +105,7 @@ body.land-l #palette{right:auto;left:100%;margin:0 0 0 6px}
 #tabs [data-v] svg{width:21px;height:21px}
 #tabs [data-v].on{background:var(--panel2);color:var(--text);border-color:#3b5163}
 .help .copy{margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line);line-height:1.45}
-#btnUndoData{flex:none;border:1px solid var(--line);background:var(--panel2)}
 svg.updn{width:.45em;height:.85em;vertical-align:-.08em;stroke-width:1.3;margin-right:.25em}
-#btnUndoData:disabled{opacity:.35}
-body.sketching #btnUndoData{display:none}
 body.sketching #top{display:none}
 body.view3d #top{display:none}
 #cv3D{background:#0d161d}
@@ -117,11 +114,22 @@ body.view3d #top{display:none}
 .lkrow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 36px;grid-template-areas:"a eq t x" "s s s s";gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .lkrow .lkA{grid-area:a}.lkrow .lkEq{grid-area:eq;color:var(--muted)}.lkrow .lkT{grid-area:t}.lkrow .lkX{grid-area:x}.lkrow .lkS{grid-area:s}
 .lkrow select{margin:0}.lkrow .lkX{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--muted)}
-body.view3d #tools{display:flex;justify-content:flex-start;column-gap:max(4px,calc((100% - 304px) / 7))}
-body.view3d #tZin{margin-left:auto}
+/* tabuľka a 3D: text vľavo, ikony vpravo na tých istých miestach a s rozostupom ako v náčrte (7 tlačidiel po 38 px) */
+body.view3d #tools,body.dataview #tools{display:flex;justify-content:flex-start;column-gap:4px}
+body.view3d #tools .tb:not(.tx),body.dataview #tools .tb:not(.tx){flex:none;width:38px}
+body.view3d #tools .tx,body.dataview #tools .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.view3d #tZin,body.dataview #tDUndo{margin-left:auto}
+body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 266px) / 6 - 4px))}
+body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
+#tools .tb:disabled{opacity:.35}
+#tentry{display:none}#tentry.open{display:table-row-group}
+.skh{position:absolute;left:2px;top:2px;display:flex;gap:0;z-index:3}
+.skh button{width:44px;height:44px;border:0;padding:0;background:transparent;color:#263238;display:grid;place-items:center;touch-action:manipulation}
+.skh button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
+.skh button:disabled{opacity:.25}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
-body.land.view3d #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
+body.land.view3d #tools,body.land.dataview #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
 body.land #tools .tb.tx{grid-column:span 2;width:auto;padding:0 4px}
 #toast{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translate(-50%,-12px);max-width:92vw;padding:10px 16px;border-radius:12px;background:#263238;color:#fff;font-weight:600;box-shadow:0 6px 24px #0008;opacity:0;pointer-events:none;transition:.2s;z-index:50;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
@@ -193,26 +201,25 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 .calres p{margin:6px 0}.calres .y,.y{color:var(--ok)}.calres .n{color:var(--bad)}
 </style>
 </head>
-<body data-font="m">
+<body data-font="m" class="dataview">
 <div id="splash" aria-hidden="true"><div class="sp-t">WebTopo</div><div class="sp-s">A simple cave surveying tool</div></div>
 <div id="app">
   <header id="top">
     <button id="btnMenu" class="ico" aria-label="Menu"></button>
     <div id="title"><div id="svName">WebTopo</div></div>
-    <button id="btnUndoData" class="ico" title="Krok späť" aria-label="Krok späť" disabled></button>
     <button id="devPill" class="pill off"><span class="dot"></span><span id="devName">Pripojiť</span></button>
   </header>
   <main>
     <section id="vData" class="view active">
       <div id="tblWrap">
-        <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Dĺžka</th><th>Azimut</th><th>Sklon</th><th></th></tr></thead><tbody id="tbody"></tbody>
-        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Dĺžka"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Sklon"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
-        <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer do posledného riadku.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
+        <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Azimut</th><th>Sklon</th><th>Dĺžka</th><th></th></tr></thead><tbody id="tbody"></tbody>
+        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Sklon"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Dĺžka"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
+        <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer ručne tlačidlom + riadok.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
-    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas></section>
-    <section id="vElev" class="view"><canvas id="cvElev"></canvas></section>
+    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
+    <section id="vElev" class="view"><canvas id="cvElev"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
     <section id="v3D" class="view"><canvas id="cv3D"></canvas><button id="v3Links" class="v3chip" hidden></button></section>
   </main>
   <div id="tools"></div>

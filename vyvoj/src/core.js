@@ -683,7 +683,7 @@
       L.push('', 'centreline', '  date ' + g.date.replace(/-/g, '.'));
       for (const p of String(s.team || '').split(/[,;]+/)) if (p.trim()) L.push('  team "' + p.trim().replace(/"/g, '') + '"');
       if (+s.decl) L.push('  declination ' + fmt(+s.decl, 2) + ' degrees');
-      L.push('  data normal from to length compass clino');
+      L.push('  data normal from to compass clino tape');   // poradie ako v zápisníku a v tabuľke
       let ext = 0;
       for (const sh of g.shots) {
         if (sh.to) {
@@ -691,7 +691,7 @@
           if (e !== ext) { L.push('  extend ' + (e > 0 ? 'right' : 'left')); ext = e; }
         }
         const c = cleanComment(sh.c);
-        L.push('  ' + sh.from + ' ' + (sh.to || '-') + ' ' + fmt(sh.d, 3) + ' ' + fmtAz(sh.a) + ' ' + fmt(sh.i, 2) + (c ? '  # ' + c : ''));
+        L.push('  ' + sh.from + ' ' + (sh.to || '-') + ' ' + fmtAz(sh.a) + ' ' + fmt(sh.i, 2) + ' ' + fmt(sh.d, 3) + (c ? '  # ' + c : ''));
       }
       L.push('endcentreline');
     }

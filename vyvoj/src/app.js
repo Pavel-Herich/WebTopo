@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.27';
+  const APP_VERSION = '1.28';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -14,6 +14,7 @@
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
     undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+    redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
     target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
     fit: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
     menu: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
@@ -67,20 +68,35 @@
     });
   }
 
-  // ---------------- krok späť pre dáta (merania, úpravy, mazanie, stanice) ----------------
-  let undoData = [];
-  function snap() {
-    if (!sv) return;
+  // ---------------- krok späť a tam pre dáta (merania, úpravy, mazanie, stanice) ----------------
+  let undoData = [], redoData = [];
+  function dataState() {
     const anc = [];
     for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) anc.push([st.id, st.anc]);
-    undoData.push(JSON.stringify({ shots: sv.shots, cur: sv.cur, next: sv.next, ext: sv.ext, start: sv.start, fix: sv.fix, scraps: sv.scraps, act: sv.act, anc }));
+    return JSON.stringify({ shots: sv.shots, cur: sv.cur, next: sv.next, ext: sv.ext, start: sv.start, fix: sv.fix, scraps: sv.scraps, act: sv.act, anc });
+  }
+  function snap() {
+    if (!sv) return;
+    undoData.push(dataState());
     if (undoData.length > 60) undoData.shift();
+    redoData = [];   // nová zmena: krok tam už nie je
     syncUndo();
   }
   function undoDataStep() {
     if (editing) finishEdit(false);
     const j = undoData.pop();
     if (!j) { toast('Nie je čo vrátiť'); return; }
+    redoData.push(dataState());
+    restoreData(j); toast('Krok späť');
+  }
+  function redoDataStep() {
+    if (editing) finishEdit(false);
+    const j = redoData.pop();
+    if (!j) { toast('Nie je čo zopakovať'); return; }
+    undoData.push(dataState());
+    restoreData(j); toast('Krok tam');
+  }
+  function restoreData(j) {
     const o = JSON.parse(j);
     Object.assign(sv, { shots: o.shots, cur: o.cur, next: o.next, ext: o.ext, start: o.start, fix: o.fix });
     if (o.scraps) { sv.scraps = o.scraps; sv.act = o.act; }
@@ -88,9 +104,13 @@
     const m = new Map(o.anc);
     for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) if (m.has(st.id)) st.anc = m.get(st.id);
     if (sel && sel.t === 'sh' && !sv.shots.some(x => x.id === sel.id)) sel = null;
-    syncUndo(); changed(true); toast('Krok späť');
+    syncUndo(); changed(true);
   }
-  function syncUndo() { const b = document.getElementById('btnUndoData'); if (b) b.disabled = !undoData.length; }
+  function syncUndo() {
+    const u = document.getElementById('tDUndo'), r = document.getElementById('tDRedo');
+    if (u) u.disabled = !undoData.length;
+    if (r) r.disabled = !redoData.length;
+  }
   let saveT = 0, saving = Promise.resolve();
   const devLogLines = [];
 
@@ -882,7 +902,7 @@
     const cls = (leg ? 'leg' : 'splay') + (sh.id === flashId ? ' new' : '') + ((sh.to || sh.from) === sv.cur && leg ? ' cur' : '') + (rowSel(sh) ? ' sel' : '') + (multi && multi.has(sh.id) ? ' msel' : '');
     return '<tr class="' + cls + '" data-id="' + sh.id + '"><td class="mn">' + ICON.chev + '</td><td class="st" data-f="from">' + esc(sh.from) +
       '</td><td class="st" data-f="to">' + (leg ? esc(sh.to) : '–') + (sh.c ? '<span class="cm">✎</span>' : '') +
-      '</td><td data-f="d">' + WT.fmt(sh.d, 2) + '</td><td data-f="a">' + WT.fmt(+WT.fmtAz(sh.a), 1) + '</td><td data-f="i">' + WT.fmt(sh.i, 1) +
+      '</td><td data-f="a">' + WT.fmt(+WT.fmtAz(sh.a), 1) + '</td><td data-f="i">' + WT.fmt(sh.i, 1) + '</td><td data-f="d">' + WT.fmt(sh.d, 2) +
       '</td><td class="ex" data-f="ext">' + (leg ? (WT.screenExt(geo, sh) >= 0 ? '›' : '‹') : '') + '</td></tr>';
   }
   function renderTable() {
@@ -898,6 +918,11 @@
   function renderEntry() {
     $('#enFrom').textContent = sv.cur;
     $('#enExt').textContent = sv.ext >= 0 ? '›' : '‹';
+  }
+  // „+ riadok“: prázdny riadok na konci tabuľky na ručný zápis
+  function openEntry() {
+    $('#tentry').classList.add('open'); renderEntry(); scrollTableEnd();
+    setTimeout(() => $('#enTo').focus(), 0);
   }
   function scrollTableEnd() { const w = $('#tblWrap'); requestAnimationFrame(() => { w.scrollTop = w.scrollHeight; }); }
 
@@ -994,7 +1019,7 @@
     constructor(canvas, proj) {
       this.cv = canvas; this.ctx = canvas.getContext('2d'); this.proj = proj;
       this.v = null; this.ptrs = new Map(); this.tool = 'pan'; this.col = 'black';
-      this.stroke = null; this.undo = []; this.raf = 0; this.W = 1; this.H = 1;
+      this.stroke = null; this.undo = []; this.redo = []; this.raf = 0; this.W = 1; this.H = 1;
       canvas.addEventListener('pointerdown', e => this.down(e));
       canvas.addEventListener('pointermove', e => this.move(e));
       canvas.addEventListener('pointerup', e => this.up(e));
@@ -1248,10 +1273,20 @@
       this.stroke = null;
       changed();
     }
-    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); }
+    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); this.redo = []; this.syncHist(); }
     doUndo() {
       if (!this.undo.length) { toast('Nie je čo vrátiť'); return; }
-      sv.sketch[this.proj] = this.undo.pop(); changed();
+      this.redo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.undo.pop(); this.syncHist(); changed();
+    }
+    doRedo() {
+      if (!this.redo.length) { toast('Nie je čo zopakovať'); return; }
+      this.undo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.redo.pop(); this.syncHist(); changed();
+    }
+    // späť a tam vľavo hore nad náčrtom
+    syncHist() {
+      const h = this.cv.parentElement.querySelector('.skh');
+      if (!h) return;
+      h.querySelector('.skU').disabled = !this.undo.length; h.querySelector('.skR').disabled = !this.redo.length;
     }
     eraseAt(p) {
       const list = sv.sketch[this.proj], r = 14;
@@ -1380,7 +1415,7 @@
       mbtn('edit', 'Upraviť', sh.c ? '✎ poznámka' : 'aj poznámku') + '</div><div class="mgrid r3">' +
       mbtn('multi', 'Označiť', 'viac riadkov') +
       mbtn('del', 'Vymazať', 'riadok', { bad: true }) + '</div>';
-    const m = modal('Zámer z ' + sh.from, body, [], { sub: WT.fmt(sh.d, 2) + ' m · ' + WT.fmt(+WT.fmtAz(sh.a), 1) + '° · ' + WT.fmt(sh.i, 1) + '°' });
+    const m = modal('Zámer z ' + sh.from, body, [], { sub: WT.fmt(+WT.fmtAz(sh.a), 1) + '° · ' + WT.fmt(sh.i, 1) + '° · ' + WT.fmt(sh.d, 2) + ' m' });
     m.el.classList.add('compact');
     m.el.querySelector('.sh-b').addEventListener('click', async e => {
       const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return;
@@ -1728,7 +1763,7 @@
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
     publishLive();
     if (isNew) await save(true);
-    planView.undo = []; elevView.undo = []; sel = null; undoData = []; editing = null;
+    planView.undo = []; elevView.undo = []; planView.redo = []; elevView.redo = []; planView.syncHist(); elevView.syncHist(); sel = null; undoData = []; redoData = []; editing = null;
     planView.v = null; elevView.v = null;
     planView.resize(); elevView.resize();
     renderAll(); scrollTableEnd();
@@ -1835,7 +1870,7 @@
       '<p><b>Pripojenie.</b> Ťukni na <i>Pripojiť</i> vpravo hore. DistoX2 najprv spáruj v systéme (PIN 0000), BLE prístroje nie. Prístroj vyberieš len prvýkrát; po výpadku aj po spustení appky sa pripája sám. Funguje v Chrome na Androide; iPhone nemá Web Serial ani Web Bluetooth.</p>' +
       '<p><b>Zámery.</b> Každý zámer ide z aktuálnej stanice (Od). Tri zhodné zámery za sebou (±5 cm, ±1,7°) sa spoja do ťahu Od → Do a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní.</p>' +
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
-      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Posledný prázdny riadok je nový zámer zadaný ručne: keď má dĺžku, azimut a sklon, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania); + ho pridá hneď. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. ↶ hore vráti posledný krok v dátach.</p>' +
+      '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Stĺpce: Od, Do, Azimut, Sklon, Dĺžka. Dole: + riadok pridá prázdny riadok na ručný zápis – keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania), + v riadku ho pridá hneď; Meranie otvorí Vlastnosti merania; vpravo krok späť a tam. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. </p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
@@ -1880,6 +1915,7 @@
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === id));
     document.querySelectorAll('#tabs [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === id));
     document.body.classList.toggle('sketching', id === 'vPlan' || id === 'vElev');
+    document.body.classList.toggle('dataview', id === 'vData');
     document.body.classList.toggle('view3d', id === 'v3D');
     if (id === 'v3D') {
       if (!view3d) view3d = new View3D($('#cv3D')); else { view3d.resize(); view3d.requestRender(); }
@@ -2086,17 +2122,27 @@
       '<button class="tb col pen ts" id="tPen" title="Pero – ťukni znova pre farbu" style="--c:' + PEN.black + '"><i></i><span>▴</span></button>' +
       '<button class="tb ts" data-tool="pan" title="Posun">' + ICON.hand + '</button>' +
       '<button class="tb ts" data-tool="erase" title="Guma">' + ICON.erase + '</button>' +
-      '<button class="tb ts" id="tUndo" title="Späť">' + ICON.undo + '</button>' +
       '<button class="tb tx t3" id="t3Top" title="Pohľad zhora">Pôdorys</button>' +
+      '<button class="tb tx tdv" id="tAddRow" title="Nový zámer zapísaný ručne">+ riadok</button>' +
+      '<button class="tb tx tdv" id="tSurvey" title="Vlastnosti merania">Meranie</button>' +
       '<button class="tb tx t3" id="t3Side" title="Pohľad zboku">Bokom</button>' +
       '<button class="tb" id="tZin" title="Priblížiť">' + ICON.zin + '</button>' +
       '<button class="tb" id="tZout" title="Oddialiť">' + ICON.zout + '</button>' +
       '<button class="tb" id="tCenter" title="Na aktuálnu stanicu">' + ICON.target + '</button>' +
-      '<button class="tb" id="tFit" title="Celý náčrt">' + ICON.fit + '</button>';
+      '<button class="tb" id="tFit" title="Celý náčrt">' + ICON.fit + '</button>' +
+      '<button class="tb tdv" id="tDUndo" title="Krok späť" aria-label="Krok späť" disabled>' + ICON.undo + '</button>' +
+      '<button class="tb tdv" id="tDRedo" title="Krok tam" aria-label="Krok tam" disabled>' + ICON.redo + '</button>';
     planView = new SketchView($('#cvPlan'), 'plan');
     elevView = new SketchView($('#cvElev'), 'elev');
     tools.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
+      if (curView === 'vData') {
+        if (b.id === 'tAddRow') openEntry();
+        else if (b.id === 'tSurvey') surveyProps();
+        else if (b.id === 'tDUndo') undoDataStep();
+        else if (b.id === 'tDRedo') redoDataStep();
+        return;
+      }
       if (curView === 'v3D') {
         const w = view3d; if (!w) return;
         if (b.id === 't3Top') w.preset(0, 90);
@@ -2113,7 +2159,6 @@
       pal.hidden = true;
       if (b.dataset.col) { v.tool = 'pen'; v.col = b.dataset.col; }
       else if (b.dataset.tool) v.tool = b.dataset.tool;
-      else if (b.id === 'tUndo') v.doUndo();
       else if (b.id === 'tCenter') v.center();
       else if (b.id === 'tFit') v.fit();
       else if (b.id === 'tZin') v.zoomAt(v.W / 2, v.H / 2, 1.5);
@@ -2168,31 +2213,38 @@
       select({ t: 'sh', id: sh.id });
     });
     // nový riadok
-    const order = ['#enTo', '#enD', '#enA', '#enI'];
+    const order = ['#enTo', '#enA', '#enI', '#enD'];   // ako v zápisníku: od, do, azimut, sklon, dĺžka
     order.forEach((id, k) => $(id).addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      if (entryReady() || k === order.length - 1) { if (commitEntry(true)) $('#enD').focus(); }
+      if (entryReady() || k === order.length - 1) { if (commitEntry(true)) $('#enA').focus(); }
       else $(order[k + 1]).focus();
     }));
     order.forEach(id => $(id).addEventListener('input', () => {
       entryState(); clearTimeout(entryT);
       if (id !== '#enTo' && entryReady()) entryT = setTimeout(() => {
         const f = document.activeElement && document.activeElement.id;
-        if (commitEntry(true) && ['enD', 'enA', 'enI'].includes(f)) $('#enD').focus();
+        if (commitEntry(true) && ['enD', 'enA', 'enI'].includes(f)) $('#enA').focus();
       }, ENTRY_WAIT);
     }));
     $('#enTo').addEventListener('focus', () => clearTimeout(entryT));   // ešte sa dopĺňa názov Do
+    let entryTouch = 0;   // ťuknutie do riadku (napr. na Od alebo ›) ho nezatvorí
+    $('#tentry').addEventListener('pointerdown', () => { entryTouch = performance.now(); });
     $('#tentry').addEventListener('focusout', e => {
       if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+      if (performance.now() - entryTouch < 600) return;
       if (entryReady()) commitEntry(true);
+      if (order.every(id => !$(id).value.trim())) $('#tentry').classList.remove('open');   // prázdny riadok zmizne
     });
     $('#enAdd').onclick = () => commitEntry(true);
     $('#enFrom').onclick = stationDialog;
     $('#enExt').onclick = () => { sv.ext = sv.ext >= 0 ? -1 : 1; save(); renderHeader(); renderEntry(); };
     $('#mLeg').onclick = multiLeg; $('#mDel').onclick = multiDel; $('#mX').onclick = exitMulti;
-    $('#btnUndoData').innerHTML = ICON.undo;
-    $('#btnUndoData').onclick = undoDataStep;
+    for (const s of document.querySelectorAll('.skh')) {
+      s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
+      const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
+      s.querySelector('.skU').onclick = () => v().doUndo(); s.querySelector('.skR').onclick = () => v().doRedo();
+    }
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') { if (sv) save(true); return; }
