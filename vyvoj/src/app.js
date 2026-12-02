@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.29';
+  const APP_VERSION = '1.30';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -69,74 +69,121 @@
   }
 
   // ---------------- krok späť a tam ----------------
-  // Dáta (merania, úpravy, mazanie, stanice, rozvinutie) majú zásobník stavov, kresba každého náčrtu svoj.
-  // Poradie krokov je spoločné: hU / hR = 'd' (dáta), 'plan', 'elev'. V tabuľke sa vracajú len dáta,
-  // v náčrte dáta aj kresba toho náčrtu (napr. rozvinutie zmenené v reze sa vráti v reze).
-  let undoData = [], redoData = [], hU = [], hR = [];
-  function histPush(k) {
-    hU.push(k); if (hU.length > 300) hU.shift();
-    hR = []; redoData = [];   // nová zmena: krok tam už nie je
+  // Spoločné poradie krokov hU / hR: { k: 'd' } zámery a hodnoty (vracia sa len v tabuľke), { k: 'ds' } rozvinutie,
+  // otočenie ťahu, premenovanie, pokračovanie, scrap (v tabuľke aj v náčrte), { k: 'plan' | 'elev' } kresba náčrtu.
+  // Krok dát si pamätá len to, čo zmenil (polia zámerov, ďalšie polia merania, ukotvenie kresby), takže sa dá
+  // vrátiť aj starší krok bez novších (napr. rozvinutie v reze, keď medzitým pribudla úprava v tabuľke).
+  let hU = [], hR = [], pend = null;
+  const T_KINDS = ['d', 'ds'], skKinds = proj => ['ds', proj];
+  function histPush(x) {
+    hU.push(x); if (hU.length > 300) hU.shift();
+    hR = [];   // nová zmena: krok tam už nie je
     if (planView) planView.redo = [];
     if (elevView) elevView.redo = [];
     syncUndo();
   }
   const viewOf = k => k === 'plan' ? planView : elevView;
+  const DATA_KEYS = ['cur', 'next', 'ext', 'start', 'fix', 'scraps', 'act'];
+  function dataObj() {
+    const o = { shots: new Map(), order: sv.shots.map(x => x.id), keys: {}, anc: new Map() };
+    for (const sh of sv.shots) o.shots.set(sh.id, JSON.parse(JSON.stringify(sh)));
+    for (const k of DATA_KEYS) o.keys[k] = JSON.stringify(sv[k] === undefined ? null : sv[k]);
+    for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) o.anc.set(st.id, st.anc);
+    return o;
+  }
+  const J = v => v === undefined ? '\u0000' : JSON.stringify(v), unJ = s => s === '\u0000' ? undefined : JSON.parse(s);
+  function dataDiff(a, b) {
+    const d = { add: [], del: [], mod: [], keys: {}, anc: [], order: null };
+    const prev = (order, id) => { const k = order.indexOf(id); return k > 0 ? order[k - 1] : null; };
+    for (const id of b.order) {
+      const x = a.shots.get(id), y = b.shots.get(id);
+      if (!x) { d.add.push({ shot: y, after: prev(b.order, id) }); continue; }
+      const f = {};
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (J(x[k]) !== J(y[k])) f[k] = [J(x[k]), J(y[k])];
+      if (Object.keys(f).length) d.mod.push({ id, f });
+    }
+    for (const id of a.order) if (!b.shots.has(id)) d.del.push({ shot: a.shots.get(id), after: prev(a.order, id) });
+    for (const k of DATA_KEYS) if (a.keys[k] !== b.keys[k]) d.keys[k] = [a.keys[k], b.keys[k]];
+    for (const [id, x] of b.anc) if (a.anc.has(id) && a.anc.get(id) !== x) d.anc.push([id, a.anc.get(id), x]);
+    const ca = a.order.filter(id => b.shots.has(id)), cb = b.order.filter(id => a.shots.has(id));
+    if (ca.join() !== cb.join()) d.order = [ca, cb];
+    return d.add.length || d.del.length || d.mod.length || d.anc.length || d.order || Object.keys(d.keys).length ? d : null;
+  }
+  function applyDiff(d, un) {
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const rem = id => { const k = sv.shots.findIndex(x => x.id === id); if (k >= 0) sv.shots.splice(k, 1); };
+    const ins = (shot, after) => {
+      if (sv.shots.some(x => x.id === shot.id)) return;
+      const k = after == null ? -1 : sv.shots.findIndex(x => x.id === after);
+      if (after != null && k < 0) sv.shots.push(clone(shot)); else sv.shots.splice(k + 1, 0, clone(shot));
+    };
+    if (un) { d.add.forEach(x => rem(x.shot.id)); d.del.forEach(x => ins(x.shot, x.after)); }
+    else { d.del.forEach(x => rem(x.shot.id)); d.add.forEach(x => ins(x.shot, x.after)); }
+    for (const m of d.mod) {
+      const sh = sv.shots.find(x => x.id === m.id); if (!sh) continue;
+      for (const [k, v] of Object.entries(m.f)) { const val = unJ(v[un ? 0 : 1]); if (val === undefined) delete sh[k]; else sh[k] = val; }
+    }
+    for (const [k, v] of Object.entries(d.keys)) sv[k] = JSON.parse(v[un ? 0 : 1]);
+    const anc = new Map(d.anc.map(x => [x[0], x[un ? 1 : 2]]));
+    if (anc.size) for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) if (anc.has(st.id)) st.anc = anc.get(st.id);
+    if (d.order) {   // poradie spoločných riadkov (napr. po zlúčení zámerov)
+      const pos = new Map(d.order[un ? 0 : 1].map((id, k) => [id, k]));
+      const slots = [], items = [];
+      sv.shots.forEach((sh, k) => { if (pos.has(sh.id)) { slots.push(k); items.push(sh); } });
+      items.sort((x, y) => pos.get(x.id) - pos.get(y.id));
+      slots.forEach((k, j) => { sv.shots[k] = items[j]; });
+    }
+    return true;
+  }
+  // pred zmenou dát: zapamätať stav; krok sa zapíše pri changed() ako rozdiel. op = krok, ktorý sa vracia
+  // opačnou operáciou (premenovanie: aj zámery pridané po ňom dostanú pôvodný názov)
+  function snap(kind, op) {
+    if (!sv) return;
+    commitPend();
+    if (op) { histPush({ k: kind || 'd', op }); return; }
+    pend = { k: kind || 'd', s0: dataObj() };
+  }
+  function commitPend() {
+    if (!pend) return;
+    const d = dataDiff(pend.s0, dataObj()), k = pend.k;
+    pend = null;
+    if (d) histPush({ k, d });
+  }
+  function stepData(x, un) {
+    if (editing) finishEdit(false);
+    commitPend();
+    if (x.op && x.op.rename) {
+      const [a, b] = un ? [x.op.rename[1], x.op.rename[0]] : x.op.rename;
+      if (!WT.stationNames(sv).has(a) || (WT.stationNames(sv).has(b) && a !== b)) { toast('Premenovanie ' + a + ' → ' + b + ' sa nedá vrátiť', 'bad'); return false; }
+      WT.renameStation(sv, a, b); renameRefs(a, b);
+    } else applyDiff(x.d, un);
+    if (multi) { multi = null; syncMulti(); }
+    if (sel && sel.t === 'sh' && !sv.shots.some(y => y.id === sel.id)) sel = null;
+    changed(true);
+    return true;
+  }
   function histStep(dir, kinds) {
+    commitPend();
     const from = dir < 0 ? hU : hR, to = dir < 0 ? hR : hU;
     for (let k = from.length - 1; k >= 0; k--) {
       const x = from[k];
-      if (!kinds.includes(x)) continue;
+      if (!kinds.includes(x.k)) continue;
       from.splice(k, 1);
-      const ok = x === 'd' ? (dir < 0 ? undoDataStep() : redoDataStep()) : (dir < 0 ? viewOf(x).doUndo() : viewOf(x).doRedo());
+      const ok = x.k[0] === 'd' ? stepData(x, dir < 0) : (dir < 0 ? viewOf(x.k).doUndo() : viewOf(x.k).doRedo());
       if (ok) { to.push(x); syncUndo(); toast(dir < 0 ? 'Krok späť' : 'Krok tam'); return; }
     }
     syncUndo();
     toast(dir < 0 ? 'Nie je čo vrátiť' : 'Nie je čo zopakovať');
   }
-  function dataState() {
-    const anc = [];
-    for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) anc.push([st.id, st.anc]);
-    return JSON.stringify({ shots: sv.shots, cur: sv.cur, next: sv.next, ext: sv.ext, start: sv.start, fix: sv.fix, scraps: sv.scraps, act: sv.act, anc });
-  }
-  function snap() {
-    if (!sv) return;
-    undoData.push(dataState());
-    if (undoData.length > 60) undoData.shift();
-    histPush('d');
-  }
-  function undoDataStep() {
-    if (editing) finishEdit(false);
-    const j = undoData.pop();
-    if (!j) return false;
-    redoData.push(dataState());
-    restoreData(j); return true;
-  }
-  function redoDataStep() {
-    if (editing) finishEdit(false);
-    const j = redoData.pop();
-    if (!j) return false;
-    undoData.push(dataState());
-    restoreData(j); return true;
-  }
-  function restoreData(j) {
-    const o = JSON.parse(j);
-    Object.assign(sv, { shots: o.shots, cur: o.cur, next: o.next, ext: o.ext, start: o.start, fix: o.fix });
-    if (o.scraps) { sv.scraps = o.scraps; sv.act = o.act; }
-    if (multi) { multi = null; syncMulti(); }
-    const m = new Map(o.anc);
-    for (const p of ['plan', 'elev']) for (const st of sv.sketch[p]) if (m.has(st.id)) st.anc = m.get(st.id);
-    if (sel && sel.t === 'sh' && !sv.shots.some(x => x.id === sel.id)) sel = null;
-    syncUndo(); changed(true);
-  }
   function syncUndo() {
-    const has = (L, kinds) => L.some(x => kinds.includes(x));
+    const has = (L, kinds) => L.some(x => kinds.includes(x.k));
     const u = document.getElementById('tDUndo'), r = document.getElementById('tDRedo');
-    if (u) u.disabled = !has(hU, ['d']);
-    if (r) r.disabled = !has(hR, ['d']);
+    if (u) u.disabled = !has(hU, T_KINDS);
+    if (r) r.disabled = !has(hR, T_KINDS);
     for (const v of [planView, elevView]) {
       const h = v && v.cv.parentElement.querySelector('.skh');
       if (!h) continue;
-      h.querySelector('.skU').disabled = !has(hU, ['d', v.proj]); h.querySelector('.skR').disabled = !has(hR, ['d', v.proj]);
+      h.querySelector('.skU').disabled = !has(hU, skKinds(v.proj)); h.querySelector('.skR').disabled = !has(hR, skKinds(v.proj));
     }
   }
   let saveT = 0, saving = Promise.resolve();
@@ -151,6 +198,7 @@
   function changed(saveNow) {
     sv.modified = Date.now();
     WT.fixStart(sv);
+    commitPend();
     geo = WT.compute(sv);
     save(saveNow);
     publishLive();
@@ -970,7 +1018,7 @@
     const tr = td.closest('tr'), f = td.dataset.f;
     const sh = tr && sv.shots.find(x => x.id === tr.dataset.id);
     if (!sh || !f) return;
-    if (f === 'ext') { if (sh.to) { snap(); WT.setScreenExt(sv, sh.id, -WT.screenExt(geo, sh)); changed(); } return; }
+    if (f === 'ext') { if (sh.to) { snap('ds'); WT.setScreenExt(sv, sh.id, -WT.screenExt(geo, sh)); changed(); } return; }
     const val = f === 'from' ? sh.from : f === 'to' ? sh.to : f === 'd' ? WT.fmt(sh.d, 3) : f === 'a' ? WT.fmtAz(sh.a) : WT.fmt(sh.i, 2);
     const inp = document.createElement('input');
     inp.className = 'cell'; inp.value = val; inp.autocomplete = 'off';
@@ -1301,7 +1349,7 @@
       this.stroke = null;
       changed();
     }
-    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); histPush(this.proj); }
+    pushUndo(snap) { this.undo.push(snap); if (this.undo.length > 60) this.undo.shift(); histPush({ k: this.proj }); }
     doUndo() {
       if (!this.undo.length) return false;
       this.redo.push(sv.sketch[this.proj]); sv.sketch[this.proj] = this.undo.pop(); changed(); return true;
@@ -1387,7 +1435,7 @@
         return;
       }
       close(m);
-      if (a === 'rev') { snap(); WT.reverseShot(sv, leg.id); changed(); toast('Ťah teraz ' + leg.from + ' → ' + leg.to); }
+      if (a === 'rev') { snap('ds'); WT.reverseShot(sv, leg.id); changed(); toast('Ťah teraz ' + leg.from + ' → ' + leg.to); }
       else if (a === 'cont') continueFrom(name);
       else if (a === 'ren') renameDialog(name);
       else if (a === 'scrap') scrapDialog(name, proj);
@@ -1397,7 +1445,7 @@
       else if (a === 'del') { if (await confirmBox('Vymazať riadok ' + rowLeg.from + ' → ' + rowLeg.to + '?', 'Vymazať')) { snap(); WT.deleteShot(sv, rowLeg.id); changed(); } }
       else {
         const dir = a[0] === 'r' ? 1 : -1, all = a[1] === 'a';
-        snap();
+        snap('ds');
         let n = 1;
         if (all) n = WT.setExtend(sv, name, dir, true);
         if (leg && (!all || rowLeg)) WT.setScreenExt(sv, leg.id, dir);
@@ -1407,7 +1455,7 @@
     });
   }
   function continueFrom(name) {
-    snap(); WT.setCurrent(sv, name);
+    snap('ds'); WT.setCurrent(sv, name);
     const sw = WT.activateFor(sv, name);
     changed();
     toast('Pokračuješ z ' + name + (sw ? ' (iný scrap)' : ''));
@@ -1416,7 +1464,7 @@
   function scrapDialog(name, proj) {
     const act = sv.scraps[proj].find(x => x.id === sv.act[proj]);
     const make = where => {
-      snap();
+      snap('ds');
       const sc = WT.addScrap(sv, proj, name, where);
       if (sv.cur !== name) WT.setCurrent(sv, name);
       changed();
@@ -1492,7 +1540,7 @@
         const to = el.querySelector('#rnTo').value.trim();
         if (!validName(to)) throw new Error('Názov môže mať len písmená bez diakritiky, číslice, bodku, - a _');
         if (WT.stationNames(sv).has(to) && to !== name) throw new Error('Stanica ' + to + ' už existuje');
-        snap(); const n = WT.renameStation(sv, name, to); changed(); renameRefs(name, to); toast('Premenované (' + n + '×)');
+        snap('ds', { rename: [name, to] }); const n = WT.renameStation(sv, name, to); changed(); renameRefs(name, to); toast('Premenované (' + n + '×)');
       } }
     ]);
   }
@@ -1512,7 +1560,7 @@
         const cur = el.querySelector('#sdCur').value.trim(), nx = el.querySelector('#sdNext').value.trim();
         if (!validName(cur) || !validName(nx)) throw new Error('Názov môže mať len písmená bez diakritiky, číslice, bodku, - a _');
         if (cur === nx) throw new Error('Od a Do musia byť rôzne');
-        snap();
+        snap('ds');
         if (cur !== sv.cur) { WT.setCurrent(sv, cur); WT.activateFor(sv, cur); }
         sv.next = nx; sv.ext = +el.querySelector('#sdExt').value;
         changed();
@@ -1785,7 +1833,7 @@
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
     publishLive();
     if (isNew) await save(true);
-    planView.undo = []; elevView.undo = []; planView.redo = []; elevView.redo = []; sel = null; undoData = []; redoData = []; hU = []; hR = []; syncUndo(); editing = null;
+    planView.undo = []; elevView.undo = []; planView.redo = []; elevView.redo = []; sel = null; hU = []; hR = []; pend = null; syncUndo(); editing = null;
     planView.v = null; elevView.v = null;
     planView.resize(); elevView.resize();
     renderAll(); scrollTableEnd();
@@ -2161,8 +2209,8 @@
       if (curView === 'vData') {
         if (b.id === 'tAddRow') openEntry();
         else if (b.id === 'tSurvey') surveyProps();
-        else if (b.id === 'tDUndo') histStep(-1, ['d']);
-        else if (b.id === 'tDRedo') histStep(1, ['d']);
+        else if (b.id === 'tDUndo') histStep(-1, T_KINDS);
+        else if (b.id === 'tDRedo') histStep(1, T_KINDS);
         return;
       }
       if (curView === 'v3D') {
@@ -2271,7 +2319,7 @@
     for (const s of document.querySelectorAll('.skh')) {
       s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
       const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
-      s.querySelector('.skU').onclick = () => histStep(-1, ['d', v().proj]); s.querySelector('.skR').onclick = () => histStep(1, ['d', v().proj]);
+      s.querySelector('.skU').onclick = () => histStep(-1, skKinds(v().proj)); s.querySelector('.skR').onclick = () => histStep(1, skKinds(v().proj));
     }
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => {

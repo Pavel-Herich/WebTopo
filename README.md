@@ -85,7 +85,11 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 ## Práca v jaskyni
 
 - Hore je len názov merania a prístroj. Tabuľka má stĺpce ako zápisník a PocketTopo: **Od, Do, Azimut, Sklon, Dĺžka**.
-- **Panel tabuľky** nad záložkami: vľavo **+ riadok** a **Meranie** (Vlastnosti merania), vpravo **↶ späť** a **↷ tam** pre dáta, na tých istých miestach ako terčík a celé v náčrte. V pôdoryse a reze sú ↶ späť a ↷ tam vľavo hore, bez pozadia; ťuknúť sa dá len do tesného kruhu okolo ikony, aby nezavadzali kresleniu. V náčrte vracajú kresbu aj zmeny dát urobené kdekoľvek (napr. rozvinutie zmenené v reze), v poradí, ako vznikli; v tabuľke len zmeny dát.
+- **Panel tabuľky** nad záložkami: vľavo **+ riadok** a **Meranie** (Vlastnosti merania), vpravo **↶ späť** a **↷ tam** pre dáta, na tých istých miestach ako terčík a celé v náčrte. V pôdoryse a reze sú ↶ späť a ↷ tam vľavo hore, bez pozadia; ťuknúť sa dá len do tesného kruhu okolo ikony, aby nezavadzali kresleniu. Čo kde vrátiš:
+  - **len v tabuľke**: pridanie riadku (aj meraním z prístroja), zmena hodnôt, vymazanie, rozdelenie a zlúčenie zámerov;
+  - **v tabuľke aj v pôdoryse a reze**: zmena rozvinutia, otočenie ťahu (Od ↔ Do), premenovanie stanice, pokračovanie z iného bodu, nový scrap;
+  - **len v tom náčrte**: kresba.
+  Kroky majú spoločné poradie, ale každý si pamätá len to, čo zmenil. Starší krok sa preto dá vrátiť aj vtedy, keď po ňom pribudol iný (napr. rozvinutie v reze po úprave dĺžky v tabuľke), a novší ostane. Premenovanie sa vracia opačným premenovaním, takže pôvodný názov dostanú aj zámery pridané po ňom.
 - Pri písaní v tabuľke otvorená klávesnica rozloženie nemení (na výšku ostane na výšku), panel a záložky prekryje.
 - **+ riadok** pridá na koniec tabuľky prázdny riadok na ručný zápis (Do, Azimut, Sklon, Dĺžka); keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania; + sa vtedy zafarbí), tlačidlo + ho pridá hneď. Prázdny riadok po odchode zmizne. Číslo stanice v ňom je aktuálna stanica: ťuknutím zmeníš ju aj názov ďalšej (ide to aj cez bod v náčrte). Šípka ›/‹ na konci je smer nového ťahu v reze. Nové meranie začína bodom **1**, ďalej 2, 3… Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).
 - **Menu riadku ťahu** (šípka na konci riadku): vybraný je bod zo stĺpca **Od**, na bod **Do** sa dá prepnúť. Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Pri meraní dozadu (pd23 → pd22, pd23 je nový bod) je to hneď správny bod; pri meraní dopredu (1 → 2) treba na pokračovanie z 2 prepnúť na Do.
@@ -116,7 +120,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 42 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 174 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 179 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 
