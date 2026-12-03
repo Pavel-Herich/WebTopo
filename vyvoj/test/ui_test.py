@@ -251,6 +251,10 @@ with sync_playwright() as p:
     check('ikony + a − menia priblíženie', abs(s1 / s0 - 1.5) < 1e-6 and abs(s2 / s0 - 1 / 1.5) < 1e-6, (s0, s1, s2))
     lw_ = page.evaluate("(() => { const v = WTapp.planView(), k = Math.max(0.6, Math.min(2.5, v.v.s / 40)); v.drawStroke([0, 0, 1, 1], 'black', 2); const r = [v.ctx.lineWidth, 2 * k]; v.requestRender(); return r; })()")
     check('čiary v kreslení o 25 % tenšie', abs(lw_[0] - 0.75 * lw_[1]) < 1e-6, lw_)
+    lwz_ = page.evaluate('''(() => { const v = WTapp.planView(), s0 = v.v.s, r = [];
+      for (const s of [5, 24, 40, 100, 400, 800]) { v.v.s = s; v.drawStroke([0, 0, 1, 1], 'black', 2); r.push(+v.ctx.lineWidth.toFixed(3)); }
+      v.v.s = s0; v.requestRender(); return r; })()''')
+    check('hrúbka čiary: pod 24 px/m rovnaká, potom rastie až po najväčšie priblíženie', lwz_ == [0.9, 0.9, 1.5, 3.75, 15.0, 30.0], lwz_)
     page.click('#tPen'); page.click('#tPen'); page.screenshot(path=f'{OUT}/04a_paleta.png'); page.click('#palette [data-col=black]')
     page.mouse.move(cx - 80, cy - 60); page.mouse.down()
     for k in range(20): page.mouse.move(cx - 80 + k * 8, cy - 60 + (k % 5) * 4)
