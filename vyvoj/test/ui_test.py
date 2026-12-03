@@ -107,6 +107,12 @@ with sync_playwright() as p:
     page.wait_for_function('window.WTapp && window.WTapp.survey')
     page.screenshot(path=f'{OUT}/01_prazdny.png')
     check('spúšťacia obrazovka: WebTopo a podtitul', page.locator('#splash').count() == 1 and page.inner_text('#splash .sp-t') == 'WebTopo' and page.inner_text('#splash .sp-s') == 'A simple cave surveying tool')
+    spl = page.evaluate('''(() => { const i = document.querySelector('#splash .sp-i').getBoundingClientRect(), t = document.querySelector('#splash .sp-t').getBoundingClientRect();
+      return { iw: i.width, icx: i.left + i.width / 2 - innerWidth / 2, icy: i.top + i.height / 2 - innerHeight / 2, tb: innerHeight - t.bottom,
+        bg: getComputedStyle(document.querySelector('#splash')).backgroundColor, src: document.querySelector('#splash .sp-i').getAttribute('src') }; })()''')
+    man = json.loads(open(os.path.join(DIST, 'manifest.webmanifest'), encoding='utf-8').read())
+    check('spúšťacia obrazovka ako Androidu: ikona 128 px v strede, názov dole, farba z manifestu', spl['iw'] == 128 and abs(spl['icx']) < 1 and abs(spl['icy']) < 1 and spl['tb'] == 64
+          and spl['bg'] == 'rgb(15, 23, 32)' and man['background_color'] == '#0f1720' and spl['src'] == 'icon-512.png' and man['name'] == 'WebTopo', spl)
     page.screenshot(path=f'{OUT}/00_splash.png')
     page.wait_for_selector('#splash', state='detached', timeout=4000)
     check('spúšťacia obrazovka zmizne', page.locator('#splash').count() == 0)
