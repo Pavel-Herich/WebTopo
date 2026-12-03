@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/
 button{font:inherit;color:inherit}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #app{position:fixed;inset:0;display:flex;flex-direction:column}
+body.kb #app{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}
 #top{display:flex;align-items:center;gap:8px;padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left));padding-top:calc(6px + env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line)}
 .ico{width:38px;height:38px;border:0;border-radius:10px;background:transparent;display:grid;place-items:center}
 .ico:active{background:var(--panel2)}

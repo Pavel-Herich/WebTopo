@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.32';
+  const APP_VERSION = '1.33';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1001,12 +1001,22 @@
     setTimeout(() => { $('#enTo').focus({ preventScroll: true }); scrollTableEnd(); }, 0);
   }
   // zobraziť koniec tabuľky (nový riadok); pri ručnom zápise aj po otvorení / zatvorení klávesnice
+  let tblStick = true;   // bol vidieť koniec tabuľky → ostane vidieť aj po zmene výšky
   function scrollTableEnd() {
     const w = $('#tblWrap');
+    tblStick = true; w.scrollTop = w.scrollHeight;
     requestAnimationFrame(() => {
       w.scrollTop = w.scrollHeight;
       if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0);   // Android posúva celú stránku k poľu
     });
+  }
+  function stickTable() {
+    const w = $('#tblWrap');
+    w.addEventListener('scroll', () => { if (w.clientHeight) tblStick = w.scrollTop + w.clientHeight >= w.scrollHeight - 6; }, { passive: true });
+    if (!window.ResizeObserver) return;
+    // klávesnica sa otvorí / zavrie, ukáže sa panel, pribudne riadok: ešte pred vykreslením späť na koniec
+    const ro = new ResizeObserver(() => { if (tblStick && w.clientHeight) w.scrollTop = w.scrollHeight; });
+    ro.observe(w); ro.observe(w.querySelector('table'));
   }
 
   // ---------------- priama úprava hodnoty v riadku (dvojklik / dlhé podržanie) ----------------
@@ -2249,7 +2259,9 @@
     const orient = () => {
       const ae = document.activeElement, ed = !!ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable);
       if (!ed || window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; }
-      const kb = ed && window.innerHeight < baseH - 120;   // otvorená klávesnica: na výšku ostane na výšku
+      // otvorená klávesnica: na výšku ostane na výšku; zmenší stránku, alebo ju len prekryje (vtedy je menší visualViewport)
+      const vv = window.visualViewport;
+      const kb = ed && (window.innerHeight < baseH - 120 || (!!vv && vv.height < window.innerHeight - 120));
       document.body.classList.toggle('kb', kb);
       if (ae && ae.closest && ae.closest('#tentry')) scrollTableEnd();
       if (kb) return;
@@ -2259,6 +2271,7 @@
       document.body.classList.toggle('land-l', land && (ang === 270 || ang === -90));
     };
     window.addEventListener('resize', orient);
+    stickTable();
     if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', orient);
     orient();
     $('#btnMenu').onclick = menuDialog;
@@ -2318,8 +2331,17 @@
       if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
       if (performance.now() - entryTouch < 600) return;
       if (entryReady()) commitEntry(true);
-      if (order.every(id => !$(id).value.trim())) $('#tentry').classList.remove('open');   // prázdny riadok zmizne
+      // prázdny riadok zmizne, keď si ťukol inam; keď fokus zobral systém (Android zavrie klávesnicu), riadok ostane
+      if (performance.now() - outsideTap < 600 && order.every(id => !$(id).value.trim())) $('#tentry').classList.remove('open');
     });
+    // prázdny riadok, ktorý ostal otvorený bez fokusu, zmizne po ťuknutí inam
+    let outsideTap = 0;
+    document.addEventListener('pointerdown', e => {
+      const te = $('#tentry');
+      if (!te.classList.contains('open') || te.contains(e.target) || e.target.closest('#tAddRow')) return;
+      outsideTap = performance.now();
+      if (!te.contains(document.activeElement) && order.every(id => !$(id).value.trim())) te.classList.remove('open');
+    }, true);
     $('#enAdd').onclick = () => commitEntry(true);
     $('#enFrom').onclick = stationDialog;
     $('#enExt').onclick = () => { sv.ext = sv.ext >= 0 ? -1 : 1; save(); renderHeader(); renderEntry(); };
@@ -2342,7 +2364,7 @@
     if (window.visualViewport) {
       const vv = window.visualViewport, root = document.documentElement;
       const fitVV = () => { root.style.setProperty('--vvh', vv.height + 'px'); root.style.setProperty('--vvt', vv.offsetTop + 'px'); };
-      vv.addEventListener('resize', fitVV); vv.addEventListener('scroll', fitVV); fitVV();
+      vv.addEventListener('resize', () => { fitVV(); orient(); }); vv.addEventListener('scroll', fitVV); fitVV();
     }
   }
 
