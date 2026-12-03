@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.33';
+  const APP_VERSION = '1.34';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -26,6 +26,7 @@
     vPlan: '<svg viewBox="0 0 24 24"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
     vElev: '<svg viewBox="0 0 24 24"><path d="M2 6h20" stroke-dasharray="2 2.5"/><path d="M4 10l5 4 4-2 7 6"/><circle cx="4" cy="10" r="1.3"/><circle cx="9" cy="14" r="1.3"/><circle cx="13" cy="12" r="1.3"/><circle cx="20" cy="18" r="1.3"/></svg>'
   };
+  const PEN_K = 0.75;   // čiary v kreslení o 25 % tenšie ako hodnota v nastaveniach
   const PEN = { black: '#141414', gray: '#8a8a8a', brown: '#8d5524', blue: '#1565c0', red: '#d32f2f', green: '#2e7d32', orange: '#f57c00' };
   const PEN_SK = { black: 'čierna', gray: 'sivá', brown: 'hnedá', blue: 'modrá', red: 'červená', green: 'zelená', orange: 'oranžová' };
 
@@ -1267,7 +1268,7 @@
     drawStroke(a, col, w) {
       const c = this.ctx;
       c.strokeStyle = c.fillStyle = PEN[col] || '#141414';
-      c.lineWidth = (w || 2) * Math.max(0.6, Math.min(2.5, this.v.s / 40));
+      c.lineWidth = (w || 2) * PEN_K * Math.max(0.6, Math.min(2.5, this.v.s / 40));
       if (a.length === 2) { c.beginPath(); c.arc(this.sx(a[0]), this.sy(a[1]), c.lineWidth * 0.9, 0, Math.PI * 2); c.fill(); return; }
       c.beginPath(); c.moveTo(this.sx(a[0]), this.sy(a[1]));
       for (let k = 2; k < a.length; k += 2) c.lineTo(this.sx(a[k]), this.sy(a[k + 1]));
@@ -1317,7 +1318,7 @@
         st.pts.push(q[0], q[1]); st.len += dd;
         const c = this.ctx; c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         c.strokeStyle = PEN[this.col]; c.lineCap = 'round';
-        c.lineWidth = S.pen * Math.max(0.6, Math.min(2.5, this.v.s / 40));
+        c.lineWidth = S.pen * PEN_K * Math.max(0.6, Math.min(2.5, this.v.s / 40));
         c.beginPath(); c.moveTo(st.last.x, st.last.y); c.lineTo(p.x, p.y); c.stroke();
         st.last = p;
       } else if (this.tool === 'erase') this.eraseAt(p);
@@ -2265,8 +2266,10 @@
       document.body.classList.toggle('kb', kb);
       if (ae && ae.closest && ae.closest('#tentry')) scrollTableEnd();
       if (kb) return;
-      const land = window.innerWidth > window.innerHeight && window.innerHeight < 600;
+      // na šírku podľa natočenia telefónu, nie podľa tvaru okna: pri zatváraní klávesnice je okno na chvíľu širšie ako vyššie
       const o = screen.orientation, ang = o && typeof o.angle === 'number' ? o.angle : (typeof window.orientation === 'number' ? window.orientation : 90);
+      const turned = o && o.type ? o.type.startsWith('landscape') : (typeof window.orientation === 'number' ? Math.abs(window.orientation) === 90 : true);
+      const land = turned && window.innerWidth > window.innerHeight && window.innerHeight < 600;
       document.body.classList.toggle('land', land);
       document.body.classList.toggle('land-l', land && (ang === 270 || ang === -90));
     };

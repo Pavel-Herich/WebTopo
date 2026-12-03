@@ -167,6 +167,14 @@ with sync_playwright() as p:
     check('klávesnica pri písaní: nie na šírku, panel a záložky skryté', kb_ == [True, False] and not page.is_visible('#tools') and not page.is_visible('#tabs'), kb_)
     ah_ = page.evaluate("[Math.round(document.querySelector('#app').getBoundingClientRect().height), Math.round(visualViewport.height)]")
     check('pri klávesnici sa appka zmestí do viditeľnej časti (aj keď klávesnica stránku len prekryje)', ah_[0] == ah_[1], ah_)
+    # zatváranie klávesnice: pole už nemá kurzor, okno je na chvíľu nízke (širšie ako vyššie), telefón je stále na výšku
+    page.evaluate('document.activeElement.blur()')
+    cdp_ = ctx.new_cdp_session(page)
+    cdp_.send('Emulation.setDeviceMetricsOverride', {'width': 412, 'height': 380, 'deviceScaleFactor': 2.5, 'mobile': True, 'screenWidth': 412, 'screenHeight': 860, 'screenOrientation': {'type': 'portraitPrimary', 'angle': 0}})
+    page.evaluate('WTapp.orient()'); page.wait_for_timeout(100)
+    ld_ = page.evaluate("[document.body.classList.contains('land'), innerWidth > innerHeight, screen.orientation.type]")
+    check('zatváranie klávesnice: panely neodskočia nabok (telefón je na výšku)', ld_[0] is False and ld_[1] is True, ld_)
+    cdp_.send('Emulation.clearDeviceMetricsOverride'); cdp_.detach()
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
     check('po zatvorení klávesnice panel späť', page.is_visible('#tools') and page.is_visible('#tabs'))
     eb = page.locator('tr.entry td').nth(3).bounding_box(); lb = page.locator('#tbody tr').last.locator('td').nth(3).bounding_box()
@@ -241,6 +249,8 @@ with sync_playwright() as p:
     page.click('#tZout'); page.click('#tZout'); s2 = page.evaluate('WTapp.planView().v.s')
     check('poradie: + pred −', 'tZin,tZout' in page.evaluate("[...document.querySelectorAll('#tools .tb')].map(b => b.id).join(',')"))
     check('ikony + a − menia priblíženie', abs(s1 / s0 - 1.5) < 1e-6 and abs(s2 / s0 - 1 / 1.5) < 1e-6, (s0, s1, s2))
+    lw_ = page.evaluate("(() => { const v = WTapp.planView(), k = Math.max(0.6, Math.min(2.5, v.v.s / 40)); v.drawStroke([0, 0, 1, 1], 'black', 2); const r = [v.ctx.lineWidth, 2 * k]; v.requestRender(); return r; })()")
+    check('čiary v kreslení o 25 % tenšie', abs(lw_[0] - 0.75 * lw_[1]) < 1e-6, lw_)
     page.click('#tPen'); page.click('#tPen'); page.screenshot(path=f'{OUT}/04a_paleta.png'); page.click('#palette [data-col=black]')
     page.mouse.move(cx - 80, cy - 60); page.mouse.down()
     for k in range(20): page.mouse.move(cx - 80 + k * 8, cy - 60 + (k % 5) * 4)
@@ -410,7 +420,7 @@ with sync_playwright() as p:
     check('dĺžka ťahu hrubým ako azimut a sklon', tw == ['600', '400'] and page.evaluate("getComputedStyle(document.querySelector('#tbody tr.leg td[data-f=a]')).fontWeight") == '600', tw)
     # posledný riadok: nové meranie
     cur0 = page.evaluate('WTapp.survey.cur')
-    page.click('#tAddRow')
+    page.click('#tAddRow'); page.wait_for_function("document.activeElement.id === 'enTo'", timeout=2000)
     check('posledný riadok ukazuje aktuálny bod', page.inner_text('#enFrom') == cur0, (page.inner_text('#enFrom'), cur0))
     n0 = page.evaluate('WTapp.survey.shots.length')
     page.fill('#enD', '1,5'); page.fill('#enA', '90'); page.fill('#enI', '-3'); page.press('#enI', 'Enter')
@@ -431,7 +441,7 @@ with sync_playwright() as p:
     check('po chvíli bez písania sa pridá sám, bez +', page.evaluate('WTapp.survey.shots.length') == nA + 1 and lA['i'] == 12 and lA['a'] == 45 and page.evaluate("document.activeElement.id") == 'enA' and 'ready' not in page.get_attribute('#enAdd', 'class'), lA)
     page.fill('#enD', '4'); page.fill('#enA', '90'); page.fill('#enI', '0'); page.click('#tblWrap thead')
     check('po pridaní odchodom riadok zmizne', not page.is_visible('#enD'))
-    page.click('#tAddRow')
+    page.click('#tAddRow'); page.wait_for_function("document.activeElement.id === 'enTo'", timeout=2000)   # + riadok dá kurzor do Do až po chvíľke
     check('odchodom z riadku sa pridá', page.evaluate('WTapp.survey.shots.length') == nA + 2)
     page.fill('#enI', '5'); page.fill('#enA', '180'); page.fill('#enD', '6'); page.press('#enD', 'Enter')
     check('Ďalej v poli dĺžky pri vyplnenom riadku pridá', page.evaluate('WTapp.survey.shots.length') == nA + 3 and page.evaluate('WTapp.survey.shots.slice(-1)[0].d') == 6)
@@ -443,7 +453,7 @@ with sync_playwright() as p:
     check('tlačidlo Ručne zmizlo', page.locator('#btnShot').count() == 0)
     # --- viac riadkov ---
     curM = page.evaluate('WTapp.survey.cur'); nM = page.evaluate('WTapp.survey.shots.length')
-    page.click('#tAddRow')
+    page.click('#tAddRow'); page.wait_for_function("document.activeElement.id === 'enTo'", timeout=2000)
     for v in (('3', '50', '1'), ('3,03', '50,4', '1,2'), ('5', '200', '0')):
         page.fill('#enD', v[0]); page.fill('#enA', v[1]); page.fill('#enI', v[2]); page.press('#enI', 'Enter')
     # ručný zápis s otvorenou klávesnicou (Android): riadok ostane dole vo výhľade, stránka sa neposunie, klávesnica ostane
@@ -475,7 +485,7 @@ with sync_playwright() as p:
     check('prázdny riadok zmizne po ťuknutí inam', not page.is_visible('#enD'))
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
     page.click('#tDUndo')
-    page.click('#tDUndo')
+    page.click('#tDUndo'); page.wait_for_timeout(250)   # tabuľka sa ustáli (posun na koniec)
     rows = page.locator('#tbody tr')
     nr = rows.count()
     b = rows.nth(nr - 3).locator('td.mn').bounding_box()
