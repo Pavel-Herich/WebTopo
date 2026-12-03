@@ -107,12 +107,6 @@ with sync_playwright() as p:
     page.wait_for_function('window.WTapp && window.WTapp.survey')
     page.screenshot(path=f'{OUT}/01_prazdny.png')
     check('spúšťacia obrazovka: WebTopo a podtitul', page.locator('#splash').count() == 1 and page.inner_text('#splash .sp-t') == 'WebTopo' and page.inner_text('#splash .sp-s') == 'A simple cave surveying tool')
-    spl = page.evaluate('''(() => { const i = document.querySelector('#splash .sp-i').getBoundingClientRect(), t = document.querySelector('#splash .sp-t').getBoundingClientRect();
-      return { iw: i.width, icx: i.left + i.width / 2 - innerWidth / 2, icy: i.top + i.height / 2 - innerHeight / 2, tb: innerHeight - t.bottom,
-        bg: getComputedStyle(document.querySelector('#splash')).backgroundColor, src: document.querySelector('#splash .sp-i').getAttribute('src') }; })()''')
-    man = json.loads(open(os.path.join(DIST, 'manifest.webmanifest'), encoding='utf-8').read())
-    check('spúšťacia obrazovka ako Androidu: ikona 128 px v strede, názov dole, farba z manifestu', spl['iw'] == 128 and abs(spl['icx']) < 1 and abs(spl['icy']) < 1 and spl['tb'] == 64
-          and spl['bg'] == 'rgb(15, 23, 32)' and man['background_color'] == '#0f1720' and spl['src'] == 'icon-512.png' and man['name'] == 'WebTopo', spl)
     page.screenshot(path=f'{OUT}/00_splash.png')
     page.wait_for_selector('#splash', state='detached', timeout=4000)
     check('spúšťacia obrazovka zmizne', page.locator('#splash').count() == 0)
@@ -450,6 +444,21 @@ with sync_playwright() as p:
     page.click('#tAddRow')
     for v in (('3', '50', '1'), ('3,03', '50,4', '1,2'), ('5', '200', '0')):
         page.fill('#enD', v[0]); page.fill('#enA', v[1]); page.fill('#enI', v[2]); page.press('#enI', 'Enter')
+    # ručný zápis s otvorenou klávesnicou (Android): riadok ostane dole vo výhľade, stránka sa neposunie, klávesnica ostane
+    check('Dĺžka: kláves Enter (nie Hotovo – klávesnica sa medzi riadkami nezatvára)', page.get_attribute('#enD', 'enterkeyhint') == 'enter')
+    page.focus('#enA'); page.set_viewport_size({'width': 412, 'height': 480}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
+    vis_ = lambda: page.evaluate('''(() => { const w = document.querySelector('#tblWrap').getBoundingClientRect(), e = document.querySelector('#tentry').getBoundingClientRect();
+      return [Math.round(e.top - w.top), Math.round(w.bottom - e.bottom), window.scrollY, document.activeElement.id]; })()''')
+    v0 = vis_()
+    nK = page.evaluate('WTapp.survey.shots.length')
+    page.fill('#enA', '120'); page.fill('#enI', '-2'); page.fill('#enD', '2,2'); page.press('#enD', 'Enter'); page.wait_for_timeout(200)
+    v1 = vis_()
+    prev = page.evaluate("(() => { const r = document.querySelectorAll('#tbody tr'), e = document.querySelector('#tentry').getBoundingClientRect(), p = r[r.length - 1].getBoundingClientRect(); return Math.round(e.top - p.bottom); })()")
+    check('Enter na dĺžke pridá riadok, pohľad ostane na konci tabuľky', page.evaluate('WTapp.survey.shots.length') == nK + 1 and v1[0] >= 0 and 0 <= v1[1] <= 2 and v1[2] == 0 and v1[3] == 'enA' and abs(prev) <= 1, (v0, v1, prev))
+    page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
+    v2 = vis_()
+    check('po zatvorení klávesnice je riadok stále vidieť', v2[0] >= 0 and v2[1] >= 0 and v2[2] == 0, v2)
+    page.click('#tDUndo')
     rows = page.locator('#tbody tr')
     nr = rows.count()
     b = rows.nth(nr - 3).locator('td.mn').bounding_box()

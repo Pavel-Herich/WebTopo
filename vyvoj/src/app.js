@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.31';
+  const APP_VERSION = '1.32';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -998,9 +998,16 @@
   // „+ riadok“: prázdny riadok na konci tabuľky na ručný zápis
   function openEntry() {
     $('#tentry').classList.add('open'); renderEntry(); scrollTableEnd();
-    setTimeout(() => $('#enTo').focus(), 0);
+    setTimeout(() => { $('#enTo').focus({ preventScroll: true }); scrollTableEnd(); }, 0);
   }
-  function scrollTableEnd() { const w = $('#tblWrap'); requestAnimationFrame(() => { w.scrollTop = w.scrollHeight; }); }
+  // zobraziť koniec tabuľky (nový riadok); pri ručnom zápise aj po otvorení / zatvorení klávesnice
+  function scrollTableEnd() {
+    const w = $('#tblWrap');
+    requestAnimationFrame(() => {
+      w.scrollTop = w.scrollHeight;
+      if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0);   // Android posúva celú stránku k poľu
+    });
+  }
 
   // ---------------- priama úprava hodnoty v riadku (dvojklik / dlhé podržanie) ----------------
   let editing = null, tablePending = false;
@@ -2244,6 +2251,7 @@
       if (!ed || window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; }
       const kb = ed && window.innerHeight < baseH - 120;   // otvorená klávesnica: na výšku ostane na výšku
       document.body.classList.toggle('kb', kb);
+      if (ae && ae.closest && ae.closest('#tentry')) scrollTableEnd();
       if (kb) return;
       const land = window.innerWidth > window.innerHeight && window.innerHeight < 600;
       const o = screen.orientation, ang = o && typeof o.angle === 'number' ? o.angle : (typeof window.orientation === 'number' ? window.orientation : 90);
@@ -2293,14 +2301,14 @@
     order.forEach((id, k) => $(id).addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      if (entryReady() || k === order.length - 1) { if (commitEntry(true)) $('#enA').focus(); }
+      if (entryReady() || k === order.length - 1) { if (commitEntry(true)) $('#enA').focus({ preventScroll: true }); }
       else $(order[k + 1]).focus();
     }));
     order.forEach(id => $(id).addEventListener('input', () => {
       entryState(); clearTimeout(entryT);
       if (id !== '#enTo' && entryReady()) entryT = setTimeout(() => {
         const f = document.activeElement && document.activeElement.id;
-        if (commitEntry(true) && ['enD', 'enA', 'enI'].includes(f)) $('#enA').focus();
+        if (commitEntry(true) && ['enD', 'enA', 'enI'].includes(f)) $('#enA').focus({ preventScroll: true });
       }, ENTRY_WAIT);
     }));
     $('#enTo').addEventListener('focus', () => clearTimeout(entryT));   // ešte sa dopĺňa názov Do

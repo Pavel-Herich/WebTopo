@@ -14,15 +14,8 @@
 [hidden]{display:none!important}
 /* dvojité ťuknutie (panel nástrojov, tabuľka) nesmie zväčšiť stránku */
 html,body,button,#tools,#tabs,#top,#palette{touch-action:manipulation}
-/* spúšťacia obrazovka ako tá, ktorú Android ukáže pred spustením (z manifestu): rovnaké pozadie, ikona 128 px
-   v strede, názov 24 px dole 64 px nad okrajom; podtitul sa pod názvom objaví, takže obrazovka plynulo pokračuje */
-#splash{position:fixed;inset:0;z-index:100;background:#0f1720;pointer-events:none;transition:opacity .45s ease}
-#splash.out{opacity:0}
-#splash .sp-i{position:absolute;left:50%;top:50%;width:128px;height:128px;transform:translate(-50%,-50%)}
-#splash .sp-t,#splash .sp-s{position:absolute;left:0;right:0;text-align:center;font-family:sans-serif-condensed,'Roboto Condensed',Roboto,system-ui,sans-serif}
-#splash .sp-t{bottom:64px;font-size:24px;line-height:32px;font-weight:500;color:#fff}
-#splash .sp-s{bottom:40px;font-size:14px;line-height:20px;color:var(--muted);letter-spacing:.3px;animation:spIn .45s ease .15s both}
-@keyframes spIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+#splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;transition:opacity .45s ease}
+#splash.out{opacity:0}#splash .sp-t{font-size:44px;font-weight:700;letter-spacing:.5px;color:var(--text)}#splash .sp-s{font-size:16px;color:var(--muted);letter-spacing:.3px}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
 button{font:inherit;color:inherit}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -212,7 +205,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 </style>
 </head>
 <body data-font="m" class="dataview">
-<div id="splash" aria-hidden="true"><img class="sp-i" src="icon-512.png" alt=""><div class="sp-t">WebTopo</div><div class="sp-s">A simple cave surveying tool</div></div>
+<div id="splash" aria-hidden="true"><div class="sp-t">WebTopo</div><div class="sp-s">A simple cave surveying tool</div></div>
 <div id="app">
   <header id="top">
     <button id="btnMenu" class="ico" aria-label="Menu"></button>
@@ -223,7 +216,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     <section id="vData" class="view active">
       <div id="tblWrap">
         <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Azimut</th><th>Sklon</th><th>Dĺžka</th><th></th></tr></thead><tbody id="tbody"></tbody>
-        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Sklon"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Dĺžka"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
+        <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Sklon"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="enter" aria-label="Dĺžka"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
         <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer ručne tlačidlom + riadok.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
