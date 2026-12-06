@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.44';
+  const APP_VERSION = '1.45';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -2445,7 +2445,7 @@
     document.body.classList.toggle('dataview', id === 'vData');
     document.body.classList.toggle('view3d', id === 'v3D');
     if (id === 'v3D') {
-      if (!view3d) view3d = new View3D($('#cv3D')); else { view3d.resize(); view3d.requestRender(); }
+      if (!view3d) view3d = new View3D($('#cv3D')); else { view3d.resize(); if (view3d.svId !== sv.id && view3d.W) view3d.fit(); view3d.requestRender(); }
       loadOthers().then(() => view3d && view3d.linksLoaded());
     }
     const pal = document.getElementById('palette'); if (pal) pal.hidden = true;
@@ -2472,11 +2472,26 @@
     constructor(cv) {
       this.cv = cv; this.c = cv.getContext('2d');
       this.yaw = -25; this.pitch = 35; this.scale = 0; this.ctr = [0, 0, 0]; this.pan = [0, 0];
-      this.ptr = new Map(); this.raf = 0; this.lastTap = 0;
-      cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); this.gest = null;
-        const now = Date.now(); if (this.ptr.size === 1 && now - this.lastTap < 300) { this.fit(); this.lastTap = 0; } else this.lastTap = now; });
+      this.ptr = new Map(); this.raf = 0; this.lastTap = null; this.down = null; this.anim = 0; this.markTo = 0;
+      // dvojité ťuknutie: nový stred otáčania (bod, ťah, zámer alebo miesto v rovine obrazovky)
+      cv.addEventListener('pointerdown', e => {
+        try { cv.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+        this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); this.gest = null; this.stop();
+        const now = Date.now(), L = this.lastTap, x = e.offsetX, y = e.offsetY;
+        if (this.ptr.size !== 1) { this.down = null; this.lastTap = null; return; }
+        this.down = { t: now, x, y, moved: 0 };
+        if (L && now - L.t < 320 && Math.hypot(x - L.x, y - L.y) < 30) { this.lastTap = null; this.down = null; this.dbl = true; this.goTo(this.pick(x, y)); }
+      });
       cv.addEventListener('pointermove', e => this.move(e));
-      const up = e => { this.ptr.delete(e.pointerId); this.gest = null; };
+      const up = e => {
+        this.ptr.delete(e.pointerId); this.gest = null;
+        const D = this.down, now = Date.now();
+        if (!this.ptr.size) {
+          this.lastTap = D && now - D.t < 300 && D.moved < 10 ? { t: now, x: D.x, y: D.y } : null;
+          this.down = null; this.dbl = false;
+          if (this.rot) { this.rot = false; this.requestRender(); }
+        }
+      };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
       cv.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
       new ResizeObserver(() => this.resize()).observe(cv.parentElement);
@@ -2494,11 +2509,14 @@
     move(e) {
       const prev = this.ptr.get(e.pointerId); if (!prev) return;
       const cur = [e.offsetX, e.offsetY]; this.ptr.set(e.pointerId, cur);
+      if (this.down) this.down.moved = Math.max(this.down.moved, Math.hypot(cur[0] - this.down.x, cur[1] - this.down.y));
+      if (this.dbl) return;
       if (this.ptr.size === 1) {
-        this.yaw += (cur[0] - prev[0]) * 0.45; this.pitch = Math.max(-90, Math.min(90, this.pitch + (cur[1] - prev[1]) * 0.45));
+        if (cur[0] === prev[0] && cur[1] === prev[1]) return;
+        this.yaw += (cur[0] - prev[0]) * 0.45; this.pitch = Math.max(-90, Math.min(90, this.pitch + (cur[1] - prev[1]) * 0.45)); this.rot = true;
       } else if (this.ptr.size === 2) {
         const [a, b] = [...this.ptr.values()], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (this.gest) { this.pan[0] += mid[0] - this.gest.mid[0]; this.pan[1] += mid[1] - this.gest.mid[1]; if (this.gest.dist > 0) this.zoom(dist / this.gest.dist, mid[0], mid[1]); }
+        if (this.gest) { this.pan[0] += mid[0] - this.gest.mid[0]; this.pan[1] += mid[1] - this.gest.mid[1]; if (this.gest.dist > 0) this.zoom(dist / this.gest.dist, mid[0], mid[1]); this.fold(); }
         this.gest = { mid, dist };
       }
       this.requestRender();
@@ -2506,14 +2524,60 @@
     zoom(f, x, y) {
       const cx = this.W / 2 + this.pan[0], cy = this.H / 2 + this.pan[1];
       this.pan[0] += (x - cx) * (1 - f); this.pan[1] += (y - cy) * (1 - f);
-      this.scale *= f; this.requestRender();
+      this.scale *= f; this.fold(); this.requestRender();
+    }
+    // smery obrazovky v priestore: doprava a hore
+    axes() {
+      const y = this.yaw * Math.PI / 180, q = this.pitch * Math.PI / 180;
+      return [[Math.cos(y), -Math.sin(y), 0], [Math.sin(y) * Math.sin(q), Math.cos(y) * Math.sin(q), Math.cos(q)]];
+    }
+    // miesto obrazovky (x, y) v rovine stredu otáčania
+    unproj(x, y) {
+      const [R, U] = this.axes(), a = (x - this.W / 2 - this.pan[0]) / this.scale, b = -(y - this.H / 2 - this.pan[1]) / this.scale;
+      return this.ctr.map((v, k) => v + R[k] * a + U[k] * b);
+    }
+    // posun obrazu presunie stred otáčania na stred obrazovky (obraz neposkočí)
+    fold() {
+      if (!this.pan[0] && !this.pan[1]) return;
+      this.ctr = this.unproj(this.W / 2, this.H / 2); this.pan = [0, 0];
+    }
+    // stanica (24 px), ťah (16 px), bočný zámer (12 px), inak miesto v rovine stredu otáčania
+    pick(x, y) {
+      const d = this.data(), dist = p => { const P = this.proj(p); return Math.hypot(P[0] - x, P[1] - y); };
+      let best = null, bd = 24;
+      for (const [, p] of d.st.concat(d.shown ? d.oSt : [])) { const e = dist(p); if (e < bd) { bd = e; best = p; } }
+      if (best) return best.slice();
+      const seg = (L, lim) => {
+        let r = null, rd = lim;
+        for (const [a, b] of L) {
+          const A = this.proj(a), B = this.proj(b), dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy;
+          const k = l2 ? Math.max(0, Math.min(1, ((x - A[0]) * dx + (y - A[1]) * dy) / l2)) : 0, e = Math.hypot(A[0] + k * dx - x, A[1] + k * dy - y);
+          if (e < rd) { rd = e; r = a.map((v, i) => v + (b[i] - v) * k); }
+        }
+        return r;
+      };
+      return seg(d.legs.concat(d.shown ? d.oLegs : []), 16) || (S.hideSplays ? null : seg(d.splays.concat(d.shown ? d.oSplays : []), 12)) || this.unproj(x, y);
+    }
+    stop() { if (this.anim) { cancelAnimationFrame(this.anim); this.anim = 0; } }
+    // plynulý presun bodu p do stredu obrazovky, stane sa stredom otáčania
+    goTo(p) {
+      this.stop(); this.fold();
+      const from = this.ctr.slice(), t0 = performance.now(), T = 260;
+      const step = now => {
+        const k = Math.min(1, (now - t0) / T), e = k * (2 - k);
+        this.ctr = from.map((v, i) => v + (p[i] - v) * e);
+        if (k < 1) this.anim = requestAnimationFrame(step);
+        else { this.anim = 0; this.markTo = Date.now() + 700; setTimeout(() => this.requestRender(), 720); }
+        if (curView === 'v3D') this.draw();
+      };
+      this.anim = requestAnimationFrame(step);
     }
     preset(yaw, pitch) { this.yaw = yaw; this.pitch = pitch; this.fit(); }
     // na aktuálnu stanicu, priblíženie ostane (ako v náčrte)
     center() {
       const P = geo && geo.pos.get(sv.cur);
       if (!P || !this.W || !this.scale) return this.fit();
-      this.ctr = [P.x, P.y, P.z]; this.pan = [0, 0];
+      this.stop(); this.ctr = [P.x, P.y, P.z]; this.pan = [0, 0];
       this.requestRender();
     }
     // body hlavnej časti (spojenej s počiatočnou stanicou), pri spojených meraniach aj ich (posunuté k aktuálnemu)
@@ -2536,10 +2600,12 @@
     }
     // ostatné merania načítané: pri inej zostave spojených meraní ukázať celé
     linksLoaded() {
-      const cn = connection(), sig = cn.members.map(m => m.s.id).join(',');
+      let sig = sv.id;
+      try { sig = connection().members.map(m => m.s.id).join(','); } catch (e) { /* */ }
       if (sig !== this.sig) { this.sig = sig; this.fit(); } else this.requestRender();
     }
     fit() {
+      this.stop(); this.svId = sv.id;
       const d = this.data(), pts = d.st.map(s => s[1]).concat(...d.splays, d.oSt.map(s => s[1]), ...d.oSplays);
       if (!pts.length || !this.W) { this.scale = this.scale || 20; this.requestRender(); return; }
       const lo = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])));
@@ -2612,6 +2678,13 @@
         c.fillStyle = color; c.font = 'bold 12px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText(lbl, gx + (x - gx) * 1.3, gy + (y - gy) * 1.3); c.textAlign = 'left';
       };
       axis([0, 1, 0], 'S', '#ff6b6b'); axis([1, 0, 0], 'V', '#9ecbff'); axis([0, 0, 1], '↑', '#c8d6df');
+      // stred otáčania pri otáčaní a chvíľu po dvojitom ťuknutí
+      if (this.rot || this.anim || Date.now() < this.markTo) {
+        const o = this.proj(this.ctr);
+        c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.5; c.beginPath(); c.arc(o[0], o[1], 6, 0, 7);
+        c.moveTo(o[0] - 12, o[1]); c.lineTo(o[0] - 8, o[1]); c.moveTo(o[0] + 8, o[1]); c.lineTo(o[0] + 12, o[1]);
+        c.moveTo(o[0], o[1] - 12); c.lineTo(o[0], o[1] - 8); c.moveTo(o[0], o[1] + 8); c.lineTo(o[0], o[1] + 12); c.stroke();
+      }
       // mierka ako v náčrte (vľavo dole, plný pásik), farby obrátené pre tmavé pozadie
       const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
       const bar = steps.find(x => x * this.scale >= 60) || 1000, bw = bar * this.scale;
