@@ -1115,7 +1115,21 @@ with sync_playwright() as p:
     page.click('.modal:last-child .sh-h .nb:not(.xs)'); page.wait_for_timeout(400)
     check('uložená nahrávka sa načíta z úložiska', page.evaluate("(document.querySelector('#nAu audio') || {}).src || ''").startswith('blob:'))
     page.click('.modal:last-child .sheet .x')
-    page.click('#tabs [data-v=vData]')
+    # zoznam meraní: vymazanie otvoreného aj iného merania stačí raz
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(150)
+    def svlist():
+        page.click('#btnMenu'); page.click('.sheet .btn:text-is("Merania")'); page.wait_for_timeout(300)
+        return page.evaluate("[...document.querySelectorAll('.svrow')].map(r => [r.dataset.id, r.classList.contains('on')])")
+    L0 = svlist(); cur0 = [i for i, on in L0 if on][0]
+    page.click('.svrow.on [data-a=del]'); page.wait_for_timeout(200); page.click('.modal:last-child .btn.bad:has-text("Vymazať")'); page.wait_for_timeout(600)
+    L1 = page.evaluate("[...document.querySelectorAll('.svrow')].map(r => [r.dataset.id, r.classList.contains('on')])")
+    db1 = page.evaluate("new Promise(res => { const q = indexedDB.open('webtopo'); q.onsuccess = () => { const r = q.result.transaction('surveys').objectStore('surveys').getAllKeys(); r.onsuccess = () => res(r.result); }; })")
+    check('vymazané otvorené meranie zmizne hneď (neuloží sa znova)', len(L1) == len(L0) - 1 and cur0 not in [i for i, _ in L1] and cur0 not in db1 and page.evaluate('WTapp.survey.id') != cur0, (L0, L1, db1))
+    oth = [i for i, on in L1 if not on][0]
+    page.click('.svrow[data-id="' + oth + '"] [data-a=del]'); page.wait_for_timeout(200); page.click('.modal:last-child .btn.bad:has-text("Vymazať")'); page.wait_for_timeout(600)
+    L2 = page.evaluate("[...document.querySelectorAll('.svrow')].map(r => r.dataset.id)")
+    check('vymazané iné meranie zmizne hneď', len(L2) == len(L1) - 1 and oth not in L2, (L1, L2))
+    page.click('.modal:last-child .sheet .x')
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))

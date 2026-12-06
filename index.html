@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261206-2001">
+<meta name="build" content="20261206-2013">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2080,7 +2080,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.45';
+  const APP_VERSION = '1.46';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -4203,10 +4203,14 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       if (a === 'del') {
         const s = list.find(x => x.id === id);
         if (!(await confirmBox('Natrvalo vymazať meranie „' + s.name + '“? (Najprv si urob export.)', 'Vymazať'))) return;
+        const cur = id === sv.id;
+        // otvorené meranie: najprv dokončiť rozbehnuté ukladanie, potom ho už neukladať (inak by sa po vymazaní znova zapísalo)
+        if (cur) { clearTimeout(saveT); await saving.catch(() => {}); }
         for (const n of s.notes || []) for (const ph of (n.photos || []).concat(n.audio || [])) await DB.delPhoto(ph.id).catch(() => {});
         await DB.del(id); liveAll.delete(id);
-        if (id === sv.id) {
+        if (cur) {
           const rest = list.filter(x => x.id !== id);
+          sv = null;
           await openSurvey(rest[0] || WT.newSurvey('Meranie ' + WT.isoDate(Date.now())), !rest[0]);
         }
         writeLive(); close(m); surveysDialog();
