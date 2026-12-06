@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261206-2159">
+<meta name="build" content="20261206-2231">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2085,7 +2085,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.48';
+  const APP_VERSION = '1.49';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -3198,7 +3198,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       if (tblStick) w.scrollTop = w.scrollHeight;
       trimSpace();
       if (tblHold && tblHold.live && editing) {
-        if (shrank) try { editing.inp.scrollIntoView({ block: 'nearest' }); } catch (e) { /* */ }
+        if (shrank) editVisible(editing.inp);
         holdRow(editing.sh.id, true);
       }
     });
@@ -3218,13 +3218,16 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
   function startEdit(td) {
     const tr0 = td.closest('tr'), id0 = tr0 && tr0.dataset.id, f0 = td.dataset.f;
-    if (editing) finishEdit(true);
+    // presun úpravy do inej bunky: fokus prejde rovno z poľa do poľa (klávesnica sa nezatvorí a neotvorí znova),
+    // predchádzajúca hodnota sa zapíše až potom
+    let prev = editing;
+    if (prev && (f0 === 'ext' || !td.isConnected || !prev.inp.isConnected || prev.inp.closest('td') === td)) { finishEdit(true); prev = null; }
     // ukončená úprava prekreslila tabuľku: tá istá bunka v novej tabuľke (inak by sa upravovala odpojená a úprava by sa zasekla)
     if (!td.isConnected) td = id0 && f0 ? document.querySelector('#tbody tr[data-id="' + CSS.escape(id0) + '"] td[data-f="' + CSS.escape(f0) + '"]') : null;
     if (!td) return;
     const tr = td.closest('tr'), f = td.dataset.f;
     const sh = tr && sv.shots.find(x => x.id === tr.dataset.id);
-    if (!sh || !f) return;
+    if (!sh || !f) { if (prev) finishEdit(true); return; }
     if (f === 'ext') { if (sh.to) { snap('ds'); WT.setScreenExt(sv, sh.id, -WT.screenExt(geo, sh)); changed(); } return; }
     const val = f === 'from' ? sh.from : f === 'to' ? sh.to : f === 'd' ? WT.fmt(sh.d, 3) : f === 'a' ? WT.fmtAz(sh.a) : WT.fmt(sh.i, 2);
     const inp = document.createElement('input');
@@ -3239,14 +3242,44 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     });
     // odchod z bunky ukončí len jej vlastnú úpravu (odstránená bunka môže dostať blur až pri zameraní novej)
     inp.addEventListener('blur', () => { if (editing && editing.inp === inp) finishEdit(true); });
-    inp.focus(); inp.select();
+    clearTimeout(editEndT);
+    // bez posunu od prehliadača (posúval aj celú stránku); pole sa ukáže len posunom tabuľky
+    inp.focus({ preventScroll: true }); inp.select();
+    if (prev) closePrev(prev);
     holdRow(sh.id, true);
-    setTimeout(() => { try { inp.scrollIntoView({ block: 'nearest' }); } catch (x) { /* */ } }, 300);
+    setTimeout(() => editVisible(inp), 350);
+  }
+  // upravované pole nad klávesnicou a pod hlavičkou: posunie sa len tabuľka, nie stránka
+  let editEndT = 0;
+  function editVisible(inp) {
+    if (!inp || !inp.isConnected || !editing || editing.inp !== inp) return;
+    const w = $('#tblWrap'), wr = w.getBoundingClientRect(), r = inp.getBoundingClientRect(), vv = window.visualViewport;
+    const head = w.querySelector('thead'), top = Math.max(wr.top + (head ? head.offsetHeight : 0), vv ? vv.offsetTop : 0);
+    const bottom = Math.min(wr.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+    if (r.bottom > bottom - 4) w.scrollTop += r.bottom - bottom + 8;
+    else if (r.top < top + 2) w.scrollTop -= top - r.top + 8;
+  }
+  // predchádzajúca úprava po presune do inej bunky: zapísať hodnotu a obnoviť jej riadok
+  // (celá tabuľka sa prekreslí až po skončení novej úpravy, aby nové pole nezmizlo)
+  function closePrev(e) {
+    const td = e.inp.closest('td'), tr = td && td.closest('tr');
+    applyEdit(e, true);
+    if (!tr || !tr.isConnected) return;
+    const tmp = document.createElement('tbody'); tmp.innerHTML = rowHTML(e.sh);
+    const ntr = tmp.firstElementChild; if (!ntr) return;
+    if (editing && tr.contains(editing.inp)) {
+      [...tr.children].forEach((c, k) => { if (!c.contains(editing.inp) && ntr.children[k]) c.replaceWith(ntr.children[k].cloneNode(true)); });
+      tr.className = ntr.className;
+    } else tr.replaceWith(ntr);
   }
   function finishEdit(commit) {
     const e = editing; if (!e) return;
     holdRow(e.sh.id, false);
     editing = null;
+    if (!applyEdit(e, commit)) renderTable();
+  }
+  // hodnotu z poľa zapísať do zámeru; true = zmena (prekreslí sa cez changed)
+  function applyEdit(e, commit) {
     const raw = e.inp.value.trim();
     if (commit && raw !== e.orig) {
       try {
@@ -3264,10 +3297,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
           v[e.f] = e.f === 'a' ? WT.norm360(x) : x;
         }
         snap(); applyShotEdit(e.sh, v); changed(true);
-        return;
+        return true;
       } catch (err) { toast(err.message, 'bad'); }
     }
-    renderTable();
+    return false;
   }
 
   // ---------------- posledný riadok = nové meranie ručne ----------------
@@ -4917,13 +4950,17 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     document.querySelectorAll('#tabs [data-v]').forEach(b => { b.innerHTML = ICON[b.dataset.v]; b.onclick = () => showView(b.dataset.v); });
     $('#v3Links').onclick = () => { S.v3Links = S.v3Links === false; saveSettings(); if (view3d) view3d.fit(); };
     // na šírku: horné lišty ostávajú, spodné panely idú na fyzický spodok telefónu (bok obrazovky)
-    let baseW = window.innerWidth, baseH = window.innerHeight;
+    let baseW = window.innerWidth, baseH = window.innerHeight, kbOn = false;
     const orient = () => {
       const ae = document.activeElement, ed = !!ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable);
-      if (!ed || window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; }
+      if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; kbOn = false; }
       // otvorená klávesnica: na výšku ostane na výšku; zmenší stránku, alebo ju len prekryje (vtedy je menší visualViewport)
       const vv = window.visualViewport;
-      const kb = ed && (window.innerHeight < baseH - 120 || (!!vv && vv.height < window.innerHeight - 120));
+      const small = window.innerHeight < baseH - 120 || (!!vv && vv.height < window.innerHeight - 120);
+      // po potvrdení (pole zmizne) ostane stav klávesnice, kým sa naozaj nezavrie: appka sleduje viditeľnú časť a panely neprebliknú
+      if (ed && small) kbOn = true; else if (!small) kbOn = false;
+      if (!kbOn && !ed) { baseW = window.innerWidth; baseH = window.innerHeight; }
+      const kb = kbOn;
       document.body.classList.toggle('kb', kb);
       if (ae && ae.closest && ae.closest('#tentry')) scrollTableEnd();
       if (kb) return;
@@ -4966,7 +5003,11 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     tb.addEventListener('pointercancel', () => { if (lp && !lp.fired) { clearTimeout(lp.timer); lp = null; } else lpEdit(); });
     tb.addEventListener('contextmenu', e => e.preventDefault());
     // ťuknutie na okraj upravovanej bunky (aj dodatočný mousedown po dotyku) nesmie zobrať pole fokus
-    tb.addEventListener('mousedown', e => { if (e.target.closest('td.editing') && !e.target.closest('input')) e.preventDefault(); });
+    tb.addEventListener('mousedown', e => {
+      if (e.target.closest('td.editing') && !e.target.closest('input')) e.preventDefault();
+      // počas úpravy ťuknutie na inú hodnotu fokus nezoberie: pri dvojitom ťuknutí sa úprava presunie bez zatvorenia klávesnice
+      else if (editing && e.target.closest('td[data-f]')) e.preventDefault();
+    });
     // natívne dlhé podržanie (ponuka, výber textu) len v textových poliach
     document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input, textarea, [contenteditable]'))) e.preventDefault(); });
     tb.addEventListener('click', e => {
@@ -4979,6 +5020,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       if (e.target.closest('td.mn')) { downs = []; select({ t: 'sh', id: sh.id }); if (sh.to) stationMenu(sh.to, sh); else splayMenu(sh); return; }
       const td = e.target.closest('td[data-f]'), [a, b] = downs;
       if (td && a && b && a.id === sh.id && b.id === sh.id && a.f === td.dataset.f && b.f === a.f && b.t - a.t < 450) { downs = []; startEdit(td); return; }
+      // jedno ťuknutie na inú hodnotu počas úpravy: úprava sa ukončí, ak nepríde druhé ťuknutie
+      if (td && editing) { clearTimeout(editEndT); editEndT = setTimeout(() => { if (editing) editing.inp.blur(); }, 400); }
       select({ t: 'sh', id: sh.id });
     });
     // nový riadok
@@ -5049,7 +5092,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (window.visualViewport) {
       const vv = window.visualViewport, root = document.documentElement;
       const fitVV = () => { root.style.setProperty('--vvh', vv.height + 'px'); root.style.setProperty('--vvt', vv.offsetTop + 'px'); };
-      vv.addEventListener('resize', () => { fitVV(); orient(); }); vv.addEventListener('scroll', fitVV); fitVV();
+      vv.addEventListener('resize', () => { fitVV(); orient(); if (editing) requestAnimationFrame(() => editing && editVisible(editing.inp)); }); vv.addEventListener('scroll', fitVV); fitVV();
     }
   }
 
