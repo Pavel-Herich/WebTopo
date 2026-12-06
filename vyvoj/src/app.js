@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.42';
+  const APP_VERSION = '1.43';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -12,7 +12,8 @@
   const UPDN = '<svg class="updn" viewBox="0 0 8 16" aria-label="denivelácia"><path d="M4 2v12M1.5 4.5 4 2l2.5 2.5M1.5 11.5 4 14l2.5-2.5"/></svg>';
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
-    xsec: '<svg viewBox="0 0 24 24"><path d="M2 8.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3M2 17.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3"/><path d="M12.5 1.5v21" stroke-dasharray="2.4 2.2"/></svg>',
+    // priečny rez: zjednodušený rez chodbou (obrys, dno, sediment) podľa kresby
+    xsec: '<svg viewBox="0 0 24 24"><path d="M2.3 20.4C3.4 19.2 4.6 18.8 4.6 17.4L4.4 14.6C3.6 13.6 3.6 12.6 4.4 12 5.6 11.3 6.4 10.6 7.4 9L9.3 8.6C10.2 7.2 9.4 5.5 9.1 4 10.5 3.3 12 2.9 14.4 2.8 16 3.4 15.8 4.6 15.6 5.6L17.8 5.4C17.8 6.6 18 7.6 19 8.2L21.9 7.9C20.8 9.6 19.8 10.6 18.8 11.3 18.2 12.6 17.9 14 18.3 15.2 19 16.2 19.4 17.4 18.4 17.9 19.6 18.5 20.6 19 21.3 20.4"/><path d="M1.5 20.6h21" stroke-width="1.3" opacity=".6"/><path d="M4 22.5h.01M7.5 22.7h.01M11 22.5h.01M14.5 22.7h.01M18 22.5h.01M21 22.7h.01" stroke-width="1.5"/></svg>',
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
