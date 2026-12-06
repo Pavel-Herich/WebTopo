@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.41';
+  const APP_VERSION = '1.42';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -12,7 +12,7 @@
   const UPDN = '<svg class="updn" viewBox="0 0 8 16" aria-label="denivelácia"><path d="M4 2v12M1.5 4.5 4 2l2.5 2.5M1.5 11.5 4 14l2.5-2.5"/></svg>';
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
-    xsec: '<svg viewBox="0 0 24 24"><path d="M8 5.5c-3 1.5-4.5 5-3.5 8.5s4.5 6.5 8.5 6 6.5-3.5 6.5-7.5-2.5-7-6-7.8S9.5 4.8 8 5.5z"/><path d="M1.5 12h21" stroke-dasharray="2.2 2.2"/></svg>',
+    xsec: '<svg viewBox="0 0 24 24"><path d="M2 8.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3M2 17.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3"/><path d="M12.5 1.5v21" stroke-dasharray="2.4 2.2"/></svg>',
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
@@ -1433,10 +1433,10 @@
         if (xs.taps.length >= (xs.st ? 1 : 3)) {
           const q = xs.taps, o = xs.st ? { st: xs.st, at: q[0] } : { cut: [q[0][0], q[0][1], q[1][0], q[1][1]], at: q[2] };
           o.sc = sv.act && sv.act[this.proj];
-          const sec = WT.makeSection(geo, this.proj, o);
+          const sec = WT.makeSection(geo, this.proj, o, sv);
           (sv.sections || (sv.sections = [])).push(sec);
           this.xs = null; this.tool = this.prevTool || 'pan'; syncTools(); changed(true);
-          toast('Rez ' + this.sectionLetter(sec) + (sec.st ? ' bodu ' + sec.st : '') + ' – obrys dokresli perom', 'ok');
+          toast('Rez ' + WT.sectionName(sec) + ' – obrys dokresli perom', 'ok');
         } else this.requestRender();
         return;
       }
@@ -1521,10 +1521,7 @@
       if (keep.length !== list.length) { sv.sketch[this.proj] = keep; this.requestRender(); }
     }
     noteXY(n) { const a = WT.strokeAbs(n, geo, this.proj); return [this.sx(a[0]), this.sy(a[1])]; }
-    sectionLetter(sec) {
-      const i = (sv.sections || []).filter(x => x.proj === sec.proj).indexOf(sec);
-      return String.fromCharCode(65 + (i % 26)) + (i >= 26 ? String(Math.floor(i / 26) + 1) : '');
-    }
+    sectionLetter(sec) { return WT.sectionName(sec); }
     sectionAt(p) {
       let best = null, bd = 18;
       for (const sec of sv.sections || []) {
@@ -1546,7 +1543,8 @@
         const ul = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / ul, uy = (y2 - y1) / ul;
         c.strokeStyle = '#6d4c41'; c.lineWidth = 1.6; c.setLineDash([6, 4]);
         c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]);
-        halo(Lt, x1 - ux * 9, y1 - uy * 9, '#6d4c41'); halo(Lt, x2 + ux * 9, y2 + uy * 9, '#6d4c41');
+        c.textAlign = ux < -0.3 ? 'left' : ux > 0.3 ? 'right' : 'center';
+        halo(Lt, x1 - ux * 8, y1 - uy * 10, '#6d4c41'); c.textAlign = 'center';   // len na strane prvého ťuku
         const X = this.sx(P[0]), Y = this.sy(P[1]), tk = Math.max(5, 0.35 * k);
         c.strokeStyle = '#90a4ae'; c.lineWidth = 1.2;
         for (const [h, v] of g.splays) { c.beginPath(); c.moveTo(X, Y); c.lineTo(X + h * k, Y - v * k); c.stroke(); }
@@ -1564,7 +1562,12 @@
           c.fillStyle = '#b3261e'; c.beginPath(); c.arc(X, Y, 3, 0, Math.PI * 2); c.fill();
           c.textAlign = 'left'; c.font = '600 11px system-ui, sans-serif'; halo(g.stn, X + 6, Y + 9, '#5d4037'); c.textAlign = 'center';
         } else { c.strokeStyle = '#6d4c41'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(X - 4, Y); c.lineTo(X + 4, Y); c.moveTo(X, Y - 4); c.lineTo(X, Y + 4); c.stroke(); }
-        c.font = '700 12px system-ui, sans-serif'; halo(Lt, X - 12, Y - 12, '#6d4c41');
+        // meno v schéme na strane prvého ťuku: za krajnou značkou rozsahu (v pôdoryse vľavo, v reze hore/dole)
+        c.font = '700 12px system-ui, sans-serif';
+        const sd = g.side, ext = g.marks.concat(g.splays).concat([[0, 0]]);
+        if (sd[0]) { const h = Math.min(...ext.map(m => m[0])); c.textAlign = 'right'; halo(Lt, X + h * k - 8, Y, '#6d4c41'); }
+        else { const vv = sd[1] > 0 ? Math.max(...ext.map(m => m[1])) : Math.min(...ext.map(m => m[1])); halo(Lt, X, Y - vv * k - sd[1] * 12, '#6d4c41'); }
+        c.textAlign = 'center';
       }
       // rozpracovaný rez: ťuky a čiara medzi prvými dvoma
       if (this.tool === 'xsec' && this.xs && this.xs.taps.length) {
@@ -2200,6 +2203,7 @@
     if (sv && !isNew) await save(true);
     sv = WT.normalizeSurvey(s);
     geo = WT.compute(sv);
+    for (const x of sv.sections) if (!x.nst) WT.nameSection(sv, geo, x);   // rezy zo staršej verzie bez mena
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
     publishLive();
     if (isNew) await save(true);
@@ -2392,8 +2396,8 @@
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Stĺpce: Od, Do, Azimut, Sklon, Dĺžka. Dole: + riadok pridá prázdny riadok na ručný zápis – keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania), + v riadku ho pridá hneď; Meranie otvorí Vlastnosti merania; vpravo krok späť a tam. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. </p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
-      '<p><b>Priečny rez.</b> Tlačidlo rezu: dva ťuky cez chodbu a tretí, kam rez umiestniť; ukáže sa rozsah z čiar náčrtu a pri bode (do 1 m) aj bod so zámermi do 1,5 m od roviny rezu. Rez bodu: ikonka v hlavičke menu bodu a jeden ťuk. Obrys dokresli perom.</p>' +
-      '<p><b>Poznámky a foto.</b> Dlhé podržanie na ploche náčrtu alebo tlačidlo foto+ a ťuk pridá na miesto ikonku s popisom, fotkami a nahrávkami (diktafón); ťuk na bod a ikonka v hlavičke menu bodu pridá poznámku k bodu. Fotky sa ukladajú v plnej veľkosti v telefóne. Do Therionu: fotky v _data podľa najbližšieho bodu, popis bodu v .th (station), miesto v .th2 ako remark a photo.</p>' +
+      '<p><b>Priečny rez.</b> Ikonka rezu hore na ploche (vedľa späť a tam): dva ťuky cez chodbu a tretí, kam rez umiestniť; meno = najbližší bod + a, b, c…; ukáže sa rozsah z čiar náčrtu a pri bode (do 1 m) aj bod so zámermi do 1,5 m od roviny rezu. Rez bodu: ikonka v hlavičke menu bodu a jeden ťuk. Obrys dokresli perom. Do Therionu ide každý rez ako samostatný scrap.</p>' +
+      '<p><b>Poznámky a foto.</b> Dlhé podržanie na ploche náčrtu alebo ikonka foto+ hore na ploche a ťuk pridá na miesto ikonku s popisom, fotkami a nahrávkami (diktafón); ťuk na bod a ikonka v hlavičke menu bodu pridá poznámku k bodu. Fotky sa ukladajú v plnej veľkosti v telefóne. Do Therionu: fotky v _data podľa najbližšieho bodu, popis bodu v .th (station), miesto v .th2 ako remark a photo.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt, zálohu .json a TopoDroid: archív .zip (Export → Archív) ako nové meranie s pôdorysom a rozvinutým rezom, samostatný náčrt .tdr do otvoreného merania s rovnakými stanicami.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
       '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) bodu napojenia. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
@@ -2455,6 +2459,10 @@
     pen.classList.toggle('on', v.tool === 'pen'); pen.style.setProperty('--c', PEN[v.col]);
     if (v.tool !== 'pen') $('#palette').hidden = true;
     document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', v.tool === b.dataset.tool));
+    for (const w of [planView, elevView]) {
+      const h = w.cv.parentElement.querySelector('.skh');
+      h.querySelector('.skX').classList.toggle('on', w.tool === 'xsec'); h.querySelector('.skN').classList.toggle('on', w.tool === 'note');
+    }
   }
 
   // ============================== 3D náhľad ==============================
@@ -2644,8 +2652,7 @@
       '<button class="tb col pen ts" id="tPen" title="Pero – ťukni znova pre farbu" style="--c:' + PEN.black + '"><i></i><span>▴</span></button>' +
       '<button class="tb ts" data-tool="pan" title="Posun">' + ICON.hand + '</button>' +
       '<button class="tb ts" data-tool="erase" title="Guma">' + ICON.erase + '</button>' +
-      '<button class="tb ts" data-tool="xsec" id="tXsec" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť">' + ICON.xsec + '</button>' +
-      '<button class="tb ts" data-tool="note" id="tNote" title="Poznámka a foto – ťukni na miesto alebo na bod">' + ICON.photo + '</button>' +
+
       '<button class="tb tx t3" id="t3Top" title="Pohľad zhora">Pôdorys</button>' +
       '<button class="tb tx tdv" id="tAddRow" title="Nový zámer zapísaný ručne">+ riadok</button>' +
       '<button class="tb tx tdv" id="tSurvey" title="Vlastnosti merania">Meranie</button>' +
@@ -2682,15 +2689,6 @@
       if (b.id === 'tPen') { if (v.tool === 'pen') pal.hidden = !pal.hidden; else v.tool = 'pen'; syncTools(); return; }
       pal.hidden = true;
       if (b.dataset.col) { v.tool = 'pen'; v.col = b.dataset.col; }
-      else if (b.dataset.tool === 'note') {
-        if (v.tool === 'note') v.tool = v.prevTool || 'pan';
-        else { if (v.tool !== 'xsec') v.prevTool = v.tool; v.tool = 'note'; v.xs = null; toast('Ťukni do náčrtu na miesto alebo na bod'); }
-      }
-      else if (b.dataset.tool === 'xsec') {
-        if (v.tool === 'xsec') { v.tool = v.prevTool || 'pan'; v.xs = null; }
-        else { if (v.tool !== 'note') v.prevTool = v.tool; v.tool = 'xsec'; v.xs = { taps: [], st: null }; toast('Priečny rez: ťukni na dva body cez chodbu, potom kam ho umiestniť'); }
-        v.requestRender();
-      }
       else if (b.dataset.tool) { v.tool = b.dataset.tool; v.xs = null; v.requestRender(); }
       else if (b.id === 'tCenter') v.center();
       else if (b.id === 'tFit') v.fit();
@@ -2798,6 +2796,19 @@
       s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
       const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
       s.querySelector('.skU').onclick = () => histStep(-1, skKinds(v().proj)); s.querySelector('.skR').onclick = () => histStep(1, skKinds(v().proj));
+      s.querySelector('.skX').innerHTML = ICON.xsec; s.querySelector('.skN').innerHTML = ICON.photo;
+      s.querySelector('.skX').onclick = () => {   // priečny rez: dva ťuky cez chodbu a tretí, kam ho umiestniť
+        const w = v();
+        if (w.tool === 'xsec') { w.tool = w.prevTool || 'pan'; w.xs = null; }
+        else { if (w.tool !== 'note') w.prevTool = w.tool; w.tool = 'xsec'; w.xs = { taps: [], st: null }; toast('Priečny rez: ťukni na dva body cez chodbu, potom kam ho umiestniť'); }
+        syncTools(); w.requestRender();
+      };
+      s.querySelector('.skN').onclick = () => {   // poznámka a foto: ťuk na miesto alebo na bod
+        const w = v();
+        if (w.tool === 'note') w.tool = w.prevTool || 'pan';
+        else { if (w.tool !== 'xsec') w.prevTool = w.tool; w.tool = 'note'; w.xs = null; toast('Ťukni do náčrtu na miesto alebo na bod'); }
+        syncTools(); w.requestRender();
+      };
     }
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => {

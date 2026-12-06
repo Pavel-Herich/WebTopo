@@ -638,6 +638,28 @@ ok('Priečny rez: rozsah z čiar náčrtu, bod do 1 m, zámery ±1,5 m od roviny
   WT.renameStation(s, '2', '2b'); assert.strictEqual(x.st, '2b');
   assert.strictEqual(WT.normalizeSurvey(JSON.parse(JSON.stringify(s))).sections.length, 1);
 });
+ok('Priečne rezy v Therione: mená podľa bodu (a, b…), čiara a bod section v scrape, samostatný scrap -projection none', () => {
+  const s = WT.newSurvey('r'); s.start = '1';
+  const L = (id, f, t, d, a, i) => ({ id, from: f, to: t, d, a, i, ext: 1, t: 0, c: '' });
+  s.shots.push(L('a', '1', '2', 5, 90, 0), L('b', '2', '3', 5, 90, 0));
+  const g = WT.compute(s);
+  s.sketch.plan.push(WT.makeStroke([-1, 1, 11, 1], 'black', g, 'plan'), WT.makeStroke([-1, -1.5, 11, -1.5], 'black', g, 'plan'));
+  const x1 = WT.makeSection(g, 'plan', { cut: [2, 3, 2, -3], at: [2, -6] }, s); s.sections.push(x1);
+  const x2 = WT.makeSection(g, 'plan', { st: '2', at: [6, -6] }, s); s.sections.push(x2);
+  const x3 = WT.makeSection(g, 'plan', { cut: [5.4, 3, 5.4, -3], at: [9, -6] }, s); s.sections.push(x3);
+  assert.deepStrictEqual(s.sections.map(WT.sectionName), ['1a', '2a', '2b']);
+  assert.deepStrictEqual(WT.sectionGuide(s, g, x1).side, [-1, 0]);
+  s.sketch.plan.push(WT.makeStroke([0.75, -6, 2, -5, 3.25, -6, 2, -7.5, 0.8, -6.05], 'black', g, 'plan'));
+  const th2 = WT.toTh2(s, 'plan', 'r_p'), sc = th2.split(/\n(?=scrap )/).slice(1);
+  assert.strictEqual(sc.length, 4, th2);
+  assert.strictEqual((sc[0].match(/  line section\n/g) || []).length, 3);
+  assert(/  line section\n    157\.48 393\.70\n    157\.48 -78\.74\n  endline/.test(sc[0]) || sc[0].includes(' section -scrap 1a'), sc[0]);
+  assert(sc[0].includes(' section -scrap 1a') && sc[0].includes(' section -scrap 2a') && sc[0].includes(' section -scrap 2b'));
+  assert(sc[1].startsWith('scrap 1a -projection none') && /line wall\n(    .+\n){5}  endline/.test(sc[1]), sc[1]);
+  const pts = sc[1].split('\n').filter(l => /^    /.test(l)); assert.strictEqual(pts[0], pts[pts.length - 1], 'obrys uzavretý');
+  assert(sc[2].startsWith('scrap 2a -projection none') && (sc[2].match(/presumed -outline none/g) || []).length === 2, sc[2]);
+  WT.renameStation(s, '2', '20'); assert.deepStrictEqual(s.sections.map(WT.sectionName), ['1a', '20a', '20b']);
+});
 ok('Nahrávky: _data/<bod>_<poradie>.webm, v .th a .th2 ako komentár', () => {
   const s = WT.newSurvey('a'); s.start = '1';
   s.shots.push({ id: 'a', from: '1', to: '2', d: 10, a: 90, i: 0, ext: 1, t: 0, c: '' });

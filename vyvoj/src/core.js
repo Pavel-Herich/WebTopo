@@ -339,7 +339,7 @@
     if (s.gps && s.gps.st === from) s.gps.st = to;
     for (const l of s.links || []) if (l.st === from) l.st = to;
     for (const x of s.notes || []) { if (x.st === from) x.st = to; if (x.anc === from) x.anc = to; }
-    for (const x of s.sections || []) { if (x.st === from) x.st = to; for (const a of [x.cut, x.at]) if (a && a.anc === from) a.anc = to; }
+    for (const x of s.sections || []) { if (x.st === from) x.st = to; if (x.nst === from) x.nst = to; for (const a of [x.cut, x.at]) if (a && a.anc === from) a.anc = to; }
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
     return n;
@@ -707,12 +707,34 @@
   // Návod rezu sa počíta stále nanovo: rozsah z čiar náčrtu (ľubovoľnej farby) a pri bode do 1 m aj stanica so zámermi
   // do 1,5 m od roviny rezu. Súradnice návodu (h, v): h vodorovne zľava doprava (pri pohľade v smere chodby), v hore.
   function anchoredAt(abs, geo, proj) { const st = makeStroke(abs, null, geo, proj); return { anc: st.anc, o: st.o, pts: st.pts }; }
-  function makeSection(geo, proj, o) {
+  function makeSection(geo, proj, o, s) {
     const x = { id: uid(), proj, at: anchoredAt(o.at, geo, proj), t: Date.now() };
     if (o.st) x.st = o.st; else x.cut = anchoredAt(o.cut, geo, proj);
     if (o.sc) x.sc = o.sc;
+    if (s) nameSection(s, geo, x);
     return x;
   }
+  // meno rezu = najbližší bod + písmeno a, b, c… (jedinečné v meraní; je to aj meno scrapu v Therione)
+  function nameSection(s, geo, x) {
+    const g = sectionGuide(s, geo, x);
+    let base = g && g.stn;
+    if (!base && g) {
+      const A = g.line, L = Math.hypot(A[2] - A[0], A[3] - A[1]) || 1, u = [(A[2] - A[0]) / L, (A[3] - A[1]) / L];
+      let bd = Infinity;
+      for (const [name, P] of geo.pos) {
+        const q = projXY(P, x.proj), t = Math.max(0, Math.min(L, (q[0] - A[0]) * u[0] + (q[1] - A[1]) * u[1]));
+        const d = Math.hypot(q[0] - A[0] - t * u[0], q[1] - A[1] - t * u[1]);
+        if (d < bd) { bd = d; base = name; }
+      }
+    }
+    base = base || 'rez';
+    const used = new Set((s.sections || []).filter(y => y !== x && y.nst === base).map(y => y.suf));
+    let k = 0, suf;
+    do { suf = k < 26 ? String.fromCharCode(97 + k) : String.fromCharCode(97 + Math.floor(k / 26) - 1) + String.fromCharCode(97 + k % 26); k++; } while (used.has(suf));
+    x.nst = base; x.suf = suf;
+    return x;
+  }
+  const sectionName = x => (x.nst || 'rez') + (x.suf || '');
   // vodorovný smer chodby v bode (os medzi ťahom dnu a von), v pôdorysných súradniciach
   function passageDir(geo, st) {
     const P = geo.pos.get(st); if (!P) return [0, 1];
@@ -772,7 +794,23 @@
       }
     }
     const a = byStation ? Math.min(lo != null ? lo : t0 - 2, t0 - 0.5) - 0.5 : 0, b = byStation ? Math.max(hi != null ? hi : t0 + 2, t0 + 0.5) + 0.5 : L;
-    return { stn, marks: marks.map(m => m.map(v => +v.toFixed(3))), splays, line: [A[0] + a * u[0], A[1] + a * u[1], A[0] + b * u[0], A[1] + b * u[1]], u };
+    // strana prvého ťuku (začiatok čiary rezu) v schéme: v pôdoryse vľavo, v reze hore alebo dole
+    const side = proj === 'plan' ? [-1, 0] : [0, (-t0 * u[1]) < 0 ? -1 : 1];
+    return { stn, marks: marks.map(m => m.map(v => +v.toFixed(3))), splays, line: [A[0] + a * u[0], A[1] + a * u[1], A[0] + b * u[0], A[1] + b * u[1]], u, side };
+  }
+
+  // rezy projekcie pre Therion: meno scrapu (len písmená, číslice, _ a -; jedinečné), návod a miesto
+  function sectionScraps(s, geo, proj) {
+    const used = new Set(), out = [];
+    for (const sec of s.sections || []) {
+      if (sec.proj !== proj) continue;
+      const g = sectionGuide(s, geo, sec); if (!g) continue;
+      let name = sectionName(sec).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^-+/, '') || 'rez', k = 2;
+      while (used.has(name)) name = name + '_' + k++;
+      used.add(name);
+      out.push({ sec, g, name, P: strokeAbs(sec.at, geo, proj) });
+    }
+    return out;
   }
 
   // popisy bodov do centreline: station <bod> "popis"; fotky bodu ako komentár
@@ -932,6 +970,7 @@
   function toTh2(s, proj, base) {
     if (/\.xvi$/i.test(base) && arguments.length > 3) base = arguments[3];   // staršie volanie (s, proj, xvi, scrap)
     const geo = compute(s), k = XVI_K, g = xviGrid(geo, s, proj), files = photoFiles(s, geo);
+    const secs = sectionScraps(s, geo, proj);
     const W = g.nx * g.g, H = g.ny * g.g;
     const X = q => fmt(q[0] * k - g.x0, 2), Y = q => fmt(q[1] * k - g.y0, 2);
     const L = ['encoding  utf-8',
@@ -962,6 +1001,32 @@
         });
         if (txt) L.push('  point ' + X(q) + ' ' + Y(q) + ' remark -align b -text ' + thQuote(txt.replace(/\r?\n/g, '<br>')));
         for (const au of n.audio || []) L.push('  # zvuk: ' + (files.get(au.id) || ''));   // Therion nemá bod pre zvuk
+      }
+      for (const x of secs) {
+        if (strokeScrap(s, x, proj) !== scr.id) continue;
+        const a = [x.g.line[0], x.g.line[1]], b = [x.g.line[2], x.g.line[3]];   // od prvého ťuku
+        L.push('  line section', '    ' + X(a) + ' ' + Y(a), '    ' + X(b) + ' ' + Y(b), '  endline');
+        L.push('  point ' + X(x.P) + ' ' + Y(x.P) + ' section -scrap ' + x.name);
+      }
+      L.push('endscrap');
+    }
+    // priečne rezy: samostatné scrapy (projection none), Therion ich nakreslí na mieste bodu section;
+    // obsah = čiary náčrtu okolo miesta rezu (obrys dokreslený perom), inak aspoň rozsah z náčrtu ako tušená stena
+    for (const x of secs) {
+      L.push('', 'scrap ' + x.name + ' -projection none' + scale, '  # priečny rez ' + x.name + (x.sec.st ? ' bodu ' + x.sec.st : '') + ' (WebTopo)');
+      const R = Math.max(2, ...x.g.marks.concat(x.g.splays).map(m => Math.hypot(m[0], m[1]) + 1.5));
+      let n = 0;
+      for (const st of s.sketch[proj] || []) {
+        const a = strokeAbs(st, geo, proj), pts = [];
+        for (let i = 0; i < a.length; i += 2) pts.push([a[i], a[i + 1]]);
+        if (pts.length < 2 || pts.filter(q => Math.hypot(q[0] - x.P[0], q[1] - x.P[1]) <= R).length < 0.8 * pts.length) continue;
+        const f = pts[0], l = pts[pts.length - 1];
+        if (pts.length > 3 && Math.hypot(f[0] - l[0], f[1] - l[1]) < 0.3) pts[pts.length - 1] = f;
+        L.push('  line wall', ...pts.map(q => '    ' + X(q) + ' ' + Y(q)), '  endline'); n++;
+      }
+      if (!n) for (const [h, v] of x.g.marks) {
+        const c = [x.P[0] + h, x.P[1] + v], d = proj === 'plan' ? [0, 0.35] : [0.35, 0];
+        L.push('  line wall -subtype presumed -outline none', '    ' + X([c[0] - d[0], c[1] - d[1]]) + ' ' + Y([c[0] - d[0], c[1] - d[1]]), '    ' + X([c[0] + d[0], c[1] + d[1]]) + ' ' + Y([c[0] + d[0], c[1] + d[1]]), '  endline');
       }
       L.push('endscrap');
     }
@@ -1747,7 +1812,7 @@
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
     compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, AUDIO_EXT, makeSection, sectionGuide, passageDir, crc32, zip, Simulator,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, AUDIO_EXT, makeSection, sectionGuide, passageDir, nameSection, sectionName, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };

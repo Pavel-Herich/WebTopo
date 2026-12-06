@@ -120,7 +120,7 @@ body.view3d #tools,body.dataview #tools{display:flex;justify-content:flex-start;
 body.view3d #tools .tb:not(.tx),body.dataview #tools .tb:not(.tx){flex:none;width:38px}
 body.view3d #tools .tx,body.dataview #tools .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.view3d #tZin,body.dataview #tDUndo{margin-left:auto}
-body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 342px) / 8 - 4px))}
+body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 266px) / 6 - 4px))}
 body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
 #tools .tb:disabled{opacity:.35}
 #tentry{display:none}#tentry.open{display:table-row-group}
@@ -131,6 +131,7 @@ body.kb #tools,body.kb #tabs{display:none}
 .skh button:active:not(:disabled){background:#26323822}
 .skh button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
 .skh button:disabled{opacity:.25}
+.skh button.on{background:#0288d133;box-shadow:inset 0 0 0 2px #0288d1;color:#01579b}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
 body.land.view3d #tools,body.land.dataview #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
@@ -238,8 +239,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
-    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
-    <section id="vElev" class="view"><canvas id="cvElev"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
+    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button><button class="skX" aria-label="Priečny rez" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť"></button><button class="skN" aria-label="Poznámka a foto" title="Poznámka a foto – ťukni na miesto alebo na bod"></button></div></section>
+    <section id="vElev" class="view"><canvas id="cvElev"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button><button class="skX" aria-label="Priečny rez" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť"></button><button class="skN" aria-label="Poznámka a foto" title="Poznámka a foto – ťukni na miesto alebo na bod"></button></div></section>
     <section id="v3D" class="view"><canvas id="cv3D"></canvas><button id="v3Links" class="v3chip" hidden></button></section>
   </main>
   <div id="tools"></div>

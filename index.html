@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261206-1823">
+<meta name="build" content="20261206-1839">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -121,7 +121,7 @@ body.view3d #tools,body.dataview #tools{display:flex;justify-content:flex-start;
 body.view3d #tools .tb:not(.tx),body.dataview #tools .tb:not(.tx){flex:none;width:38px}
 body.view3d #tools .tx,body.dataview #tools .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.view3d #tZin,body.dataview #tDUndo{margin-left:auto}
-body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 342px) / 8 - 4px))}
+body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 266px) / 6 - 4px))}
 body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
 #tools .tb:disabled{opacity:.35}
 #tentry{display:none}#tentry.open{display:table-row-group}
@@ -132,6 +132,7 @@ body.kb #tools,body.kb #tabs{display:none}
 .skh button:active:not(:disabled){background:#26323822}
 .skh button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)}
 .skh button:disabled{opacity:.25}
+.skh button.on{background:#0288d133;box-shadow:inset 0 0 0 2px #0288d1;color:#01579b}
 body.view3d #tools .ts,body.sketching #tools .t3{display:none}
 #tools .tb.tx{flex:0 1 auto;width:auto;padding:0 10px;font-size:13px;font-weight:600}
 body.land.view3d #tools,body.land.dataview #tools{display:grid;grid-template-columns:repeat(2,38px);grid-auto-rows:38px;gap:4px;align-content:start}
@@ -239,8 +240,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
-    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
-    <section id="vElev" class="view"><canvas id="cvElev"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button></div></section>
+    <section id="vPlan" class="view"><canvas id="cvPlan"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button><button class="skX" aria-label="Priečny rez" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť"></button><button class="skN" aria-label="Poznámka a foto" title="Poznámka a foto – ťukni na miesto alebo na bod"></button></div></section>
+    <section id="vElev" class="view"><canvas id="cvElev"></canvas><div class="skh"><button class="skU" aria-label="Krok späť" title="Krok späť" disabled></button><button class="skR" aria-label="Krok tam" title="Krok tam" disabled></button><button class="skX" aria-label="Priečny rez" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť"></button><button class="skN" aria-label="Poznámka a foto" title="Poznámka a foto – ťukni na miesto alebo na bod"></button></div></section>
     <section id="v3D" class="view"><canvas id="cv3D"></canvas><button id="v3Links" class="v3chip" hidden></button></section>
   </main>
   <div id="tools"></div>
@@ -594,7 +595,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (s.gps && s.gps.st === from) s.gps.st = to;
     for (const l of s.links || []) if (l.st === from) l.st = to;
     for (const x of s.notes || []) { if (x.st === from) x.st = to; if (x.anc === from) x.anc = to; }
-    for (const x of s.sections || []) { if (x.st === from) x.st = to; for (const a of [x.cut, x.at]) if (a && a.anc === from) a.anc = to; }
+    for (const x of s.sections || []) { if (x.st === from) x.st = to; if (x.nst === from) x.nst = to; for (const a of [x.cut, x.at]) if (a && a.anc === from) a.anc = to; }
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
     return n;
@@ -962,12 +963,34 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   // Návod rezu sa počíta stále nanovo: rozsah z čiar náčrtu (ľubovoľnej farby) a pri bode do 1 m aj stanica so zámermi
   // do 1,5 m od roviny rezu. Súradnice návodu (h, v): h vodorovne zľava doprava (pri pohľade v smere chodby), v hore.
   function anchoredAt(abs, geo, proj) { const st = makeStroke(abs, null, geo, proj); return { anc: st.anc, o: st.o, pts: st.pts }; }
-  function makeSection(geo, proj, o) {
+  function makeSection(geo, proj, o, s) {
     const x = { id: uid(), proj, at: anchoredAt(o.at, geo, proj), t: Date.now() };
     if (o.st) x.st = o.st; else x.cut = anchoredAt(o.cut, geo, proj);
     if (o.sc) x.sc = o.sc;
+    if (s) nameSection(s, geo, x);
     return x;
   }
+  // meno rezu = najbližší bod + písmeno a, b, c… (jedinečné v meraní; je to aj meno scrapu v Therione)
+  function nameSection(s, geo, x) {
+    const g = sectionGuide(s, geo, x);
+    let base = g && g.stn;
+    if (!base && g) {
+      const A = g.line, L = Math.hypot(A[2] - A[0], A[3] - A[1]) || 1, u = [(A[2] - A[0]) / L, (A[3] - A[1]) / L];
+      let bd = Infinity;
+      for (const [name, P] of geo.pos) {
+        const q = projXY(P, x.proj), t = Math.max(0, Math.min(L, (q[0] - A[0]) * u[0] + (q[1] - A[1]) * u[1]));
+        const d = Math.hypot(q[0] - A[0] - t * u[0], q[1] - A[1] - t * u[1]);
+        if (d < bd) { bd = d; base = name; }
+      }
+    }
+    base = base || 'rez';
+    const used = new Set((s.sections || []).filter(y => y !== x && y.nst === base).map(y => y.suf));
+    let k = 0, suf;
+    do { suf = k < 26 ? String.fromCharCode(97 + k) : String.fromCharCode(97 + Math.floor(k / 26) - 1) + String.fromCharCode(97 + k % 26); k++; } while (used.has(suf));
+    x.nst = base; x.suf = suf;
+    return x;
+  }
+  const sectionName = x => (x.nst || 'rez') + (x.suf || '');
   // vodorovný smer chodby v bode (os medzi ťahom dnu a von), v pôdorysných súradniciach
   function passageDir(geo, st) {
     const P = geo.pos.get(st); if (!P) return [0, 1];
@@ -1027,7 +1050,23 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       }
     }
     const a = byStation ? Math.min(lo != null ? lo : t0 - 2, t0 - 0.5) - 0.5 : 0, b = byStation ? Math.max(hi != null ? hi : t0 + 2, t0 + 0.5) + 0.5 : L;
-    return { stn, marks: marks.map(m => m.map(v => +v.toFixed(3))), splays, line: [A[0] + a * u[0], A[1] + a * u[1], A[0] + b * u[0], A[1] + b * u[1]], u };
+    // strana prvého ťuku (začiatok čiary rezu) v schéme: v pôdoryse vľavo, v reze hore alebo dole
+    const side = proj === 'plan' ? [-1, 0] : [0, (-t0 * u[1]) < 0 ? -1 : 1];
+    return { stn, marks: marks.map(m => m.map(v => +v.toFixed(3))), splays, line: [A[0] + a * u[0], A[1] + a * u[1], A[0] + b * u[0], A[1] + b * u[1]], u, side };
+  }
+
+  // rezy projekcie pre Therion: meno scrapu (len písmená, číslice, _ a -; jedinečné), návod a miesto
+  function sectionScraps(s, geo, proj) {
+    const used = new Set(), out = [];
+    for (const sec of s.sections || []) {
+      if (sec.proj !== proj) continue;
+      const g = sectionGuide(s, geo, sec); if (!g) continue;
+      let name = sectionName(sec).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^-+/, '') || 'rez', k = 2;
+      while (used.has(name)) name = name + '_' + k++;
+      used.add(name);
+      out.push({ sec, g, name, P: strokeAbs(sec.at, geo, proj) });
+    }
+    return out;
   }
 
   // popisy bodov do centreline: station <bod> "popis"; fotky bodu ako komentár
@@ -1187,6 +1226,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   function toTh2(s, proj, base) {
     if (/\.xvi$/i.test(base) && arguments.length > 3) base = arguments[3];   // staršie volanie (s, proj, xvi, scrap)
     const geo = compute(s), k = XVI_K, g = xviGrid(geo, s, proj), files = photoFiles(s, geo);
+    const secs = sectionScraps(s, geo, proj);
     const W = g.nx * g.g, H = g.ny * g.g;
     const X = q => fmt(q[0] * k - g.x0, 2), Y = q => fmt(q[1] * k - g.y0, 2);
     const L = ['encoding  utf-8',
@@ -1217,6 +1257,32 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         });
         if (txt) L.push('  point ' + X(q) + ' ' + Y(q) + ' remark -align b -text ' + thQuote(txt.replace(/\r?\n/g, '<br>')));
         for (const au of n.audio || []) L.push('  # zvuk: ' + (files.get(au.id) || ''));   // Therion nemá bod pre zvuk
+      }
+      for (const x of secs) {
+        if (strokeScrap(s, x, proj) !== scr.id) continue;
+        const a = [x.g.line[0], x.g.line[1]], b = [x.g.line[2], x.g.line[3]];   // od prvého ťuku
+        L.push('  line section', '    ' + X(a) + ' ' + Y(a), '    ' + X(b) + ' ' + Y(b), '  endline');
+        L.push('  point ' + X(x.P) + ' ' + Y(x.P) + ' section -scrap ' + x.name);
+      }
+      L.push('endscrap');
+    }
+    // priečne rezy: samostatné scrapy (projection none), Therion ich nakreslí na mieste bodu section;
+    // obsah = čiary náčrtu okolo miesta rezu (obrys dokreslený perom), inak aspoň rozsah z náčrtu ako tušená stena
+    for (const x of secs) {
+      L.push('', 'scrap ' + x.name + ' -projection none' + scale, '  # priečny rez ' + x.name + (x.sec.st ? ' bodu ' + x.sec.st : '') + ' (WebTopo)');
+      const R = Math.max(2, ...x.g.marks.concat(x.g.splays).map(m => Math.hypot(m[0], m[1]) + 1.5));
+      let n = 0;
+      for (const st of s.sketch[proj] || []) {
+        const a = strokeAbs(st, geo, proj), pts = [];
+        for (let i = 0; i < a.length; i += 2) pts.push([a[i], a[i + 1]]);
+        if (pts.length < 2 || pts.filter(q => Math.hypot(q[0] - x.P[0], q[1] - x.P[1]) <= R).length < 0.8 * pts.length) continue;
+        const f = pts[0], l = pts[pts.length - 1];
+        if (pts.length > 3 && Math.hypot(f[0] - l[0], f[1] - l[1]) < 0.3) pts[pts.length - 1] = f;
+        L.push('  line wall', ...pts.map(q => '    ' + X(q) + ' ' + Y(q)), '  endline'); n++;
+      }
+      if (!n) for (const [h, v] of x.g.marks) {
+        const c = [x.P[0] + h, x.P[1] + v], d = proj === 'plan' ? [0, 0.35] : [0.35, 0];
+        L.push('  line wall -subtype presumed -outline none', '    ' + X([c[0] - d[0], c[1] - d[1]]) + ' ' + Y([c[0] - d[0], c[1] - d[1]]), '    ' + X([c[0] + d[0], c[1] + d[1]]) + ' ' + Y([c[0] + d[0], c[1] + d[1]]), '  endline');
       }
       L.push('endscrap');
     }
@@ -2002,7 +2068,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
     compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, AUDIO_EXT, makeSection, sectionGuide, passageDir, crc32, zip, Simulator,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, AUDIO_EXT, makeSection, sectionGuide, passageDir, nameSection, sectionName, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };
@@ -2014,7 +2080,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.41';
+  const APP_VERSION = '1.42';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -2024,7 +2090,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   const UPDN = '<svg class="updn" viewBox="0 0 8 16" aria-label="denivelácia"><path d="M4 2v12M1.5 4.5 4 2l2.5 2.5M1.5 11.5 4 14l2.5-2.5"/></svg>';
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
-    xsec: '<svg viewBox="0 0 24 24"><path d="M8 5.5c-3 1.5-4.5 5-3.5 8.5s4.5 6.5 8.5 6 6.5-3.5 6.5-7.5-2.5-7-6-7.8S9.5 4.8 8 5.5z"/><path d="M1.5 12h21" stroke-dasharray="2.2 2.2"/></svg>',
+    xsec: '<svg viewBox="0 0 24 24"><path d="M2 8.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3M2 17.5c3.5 0 4-5 7.5-5s3.5 6 7 6 3.5-3 5.5-3"/><path d="M12.5 1.5v21" stroke-dasharray="2.4 2.2"/></svg>',
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
@@ -3445,10 +3511,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         if (xs.taps.length >= (xs.st ? 1 : 3)) {
           const q = xs.taps, o = xs.st ? { st: xs.st, at: q[0] } : { cut: [q[0][0], q[0][1], q[1][0], q[1][1]], at: q[2] };
           o.sc = sv.act && sv.act[this.proj];
-          const sec = WT.makeSection(geo, this.proj, o);
+          const sec = WT.makeSection(geo, this.proj, o, sv);
           (sv.sections || (sv.sections = [])).push(sec);
           this.xs = null; this.tool = this.prevTool || 'pan'; syncTools(); changed(true);
-          toast('Rez ' + this.sectionLetter(sec) + (sec.st ? ' bodu ' + sec.st : '') + ' – obrys dokresli perom', 'ok');
+          toast('Rez ' + WT.sectionName(sec) + ' – obrys dokresli perom', 'ok');
         } else this.requestRender();
         return;
       }
@@ -3533,10 +3599,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       if (keep.length !== list.length) { sv.sketch[this.proj] = keep; this.requestRender(); }
     }
     noteXY(n) { const a = WT.strokeAbs(n, geo, this.proj); return [this.sx(a[0]), this.sy(a[1])]; }
-    sectionLetter(sec) {
-      const i = (sv.sections || []).filter(x => x.proj === sec.proj).indexOf(sec);
-      return String.fromCharCode(65 + (i % 26)) + (i >= 26 ? String(Math.floor(i / 26) + 1) : '');
-    }
+    sectionLetter(sec) { return WT.sectionName(sec); }
     sectionAt(p) {
       let best = null, bd = 18;
       for (const sec of sv.sections || []) {
@@ -3558,7 +3621,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         const ul = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / ul, uy = (y2 - y1) / ul;
         c.strokeStyle = '#6d4c41'; c.lineWidth = 1.6; c.setLineDash([6, 4]);
         c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]);
-        halo(Lt, x1 - ux * 9, y1 - uy * 9, '#6d4c41'); halo(Lt, x2 + ux * 9, y2 + uy * 9, '#6d4c41');
+        c.textAlign = ux < -0.3 ? 'left' : ux > 0.3 ? 'right' : 'center';
+        halo(Lt, x1 - ux * 8, y1 - uy * 10, '#6d4c41'); c.textAlign = 'center';   // len na strane prvého ťuku
         const X = this.sx(P[0]), Y = this.sy(P[1]), tk = Math.max(5, 0.35 * k);
         c.strokeStyle = '#90a4ae'; c.lineWidth = 1.2;
         for (const [h, v] of g.splays) { c.beginPath(); c.moveTo(X, Y); c.lineTo(X + h * k, Y - v * k); c.stroke(); }
@@ -3576,7 +3640,12 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
           c.fillStyle = '#b3261e'; c.beginPath(); c.arc(X, Y, 3, 0, Math.PI * 2); c.fill();
           c.textAlign = 'left'; c.font = '600 11px system-ui, sans-serif'; halo(g.stn, X + 6, Y + 9, '#5d4037'); c.textAlign = 'center';
         } else { c.strokeStyle = '#6d4c41'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(X - 4, Y); c.lineTo(X + 4, Y); c.moveTo(X, Y - 4); c.lineTo(X, Y + 4); c.stroke(); }
-        c.font = '700 12px system-ui, sans-serif'; halo(Lt, X - 12, Y - 12, '#6d4c41');
+        // meno v schéme na strane prvého ťuku: za krajnou značkou rozsahu (v pôdoryse vľavo, v reze hore/dole)
+        c.font = '700 12px system-ui, sans-serif';
+        const sd = g.side, ext = g.marks.concat(g.splays).concat([[0, 0]]);
+        if (sd[0]) { const h = Math.min(...ext.map(m => m[0])); c.textAlign = 'right'; halo(Lt, X + h * k - 8, Y, '#6d4c41'); }
+        else { const vv = sd[1] > 0 ? Math.max(...ext.map(m => m[1])) : Math.min(...ext.map(m => m[1])); halo(Lt, X, Y - vv * k - sd[1] * 12, '#6d4c41'); }
+        c.textAlign = 'center';
       }
       // rozpracovaný rez: ťuky a čiara medzi prvými dvoma
       if (this.tool === 'xsec' && this.xs && this.xs.taps.length) {
@@ -4212,6 +4281,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     if (sv && !isNew) await save(true);
     sv = WT.normalizeSurvey(s);
     geo = WT.compute(sv);
+    for (const x of sv.sections) if (!x.nst) WT.nameSection(sv, geo, x);   // rezy zo staršej verzie bez mena
     try { localStorage.setItem('wt.last', sv.id); } catch (e) { /* */ }
     publishLive();
     if (isNew) await save(true);
@@ -4404,8 +4474,8 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Stĺpce: Od, Do, Azimut, Sklon, Dĺžka. Dole: + riadok pridá prázdny riadok na ručný zápis – keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania), + v riadku ho pridá hneď; Meranie otvorí Vlastnosti merania; vpravo krok späť a tam. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. </p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
-      '<p><b>Priečny rez.</b> Tlačidlo rezu: dva ťuky cez chodbu a tretí, kam rez umiestniť; ukáže sa rozsah z čiar náčrtu a pri bode (do 1 m) aj bod so zámermi do 1,5 m od roviny rezu. Rez bodu: ikonka v hlavičke menu bodu a jeden ťuk. Obrys dokresli perom.</p>' +
-      '<p><b>Poznámky a foto.</b> Dlhé podržanie na ploche náčrtu alebo tlačidlo foto+ a ťuk pridá na miesto ikonku s popisom, fotkami a nahrávkami (diktafón); ťuk na bod a ikonka v hlavičke menu bodu pridá poznámku k bodu. Fotky sa ukladajú v plnej veľkosti v telefóne. Do Therionu: fotky v _data podľa najbližšieho bodu, popis bodu v .th (station), miesto v .th2 ako remark a photo.</p>' +
+      '<p><b>Priečny rez.</b> Ikonka rezu hore na ploche (vedľa späť a tam): dva ťuky cez chodbu a tretí, kam rez umiestniť; meno = najbližší bod + a, b, c…; ukáže sa rozsah z čiar náčrtu a pri bode (do 1 m) aj bod so zámermi do 1,5 m od roviny rezu. Rez bodu: ikonka v hlavičke menu bodu a jeden ťuk. Obrys dokresli perom. Do Therionu ide každý rez ako samostatný scrap.</p>' +
+      '<p><b>Poznámky a foto.</b> Dlhé podržanie na ploche náčrtu alebo ikonka foto+ hore na ploche a ťuk pridá na miesto ikonku s popisom, fotkami a nahrávkami (diktafón); ťuk na bod a ikonka v hlavičke menu bodu pridá poznámku k bodu. Fotky sa ukladajú v plnej veľkosti v telefóne. Do Therionu: fotky v _data podľa najbližšieho bodu, popis bodu v .th (station), miesto v .th2 ako remark a photo.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt, zálohu .json a TopoDroid: archív .zip (Export → Archív) ako nové meranie s pôdorysom a rozvinutým rezom, samostatný náčrt .tdr do otvoreného merania s rovnakými stanicami.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
       '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) bodu napojenia. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
@@ -4467,6 +4537,10 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     pen.classList.toggle('on', v.tool === 'pen'); pen.style.setProperty('--c', PEN[v.col]);
     if (v.tool !== 'pen') $('#palette').hidden = true;
     document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', v.tool === b.dataset.tool));
+    for (const w of [planView, elevView]) {
+      const h = w.cv.parentElement.querySelector('.skh');
+      h.querySelector('.skX').classList.toggle('on', w.tool === 'xsec'); h.querySelector('.skN').classList.toggle('on', w.tool === 'note');
+    }
   }
 
   // ============================== 3D náhľad ==============================
@@ -4656,8 +4730,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       '<button class="tb col pen ts" id="tPen" title="Pero – ťukni znova pre farbu" style="--c:' + PEN.black + '"><i></i><span>▴</span></button>' +
       '<button class="tb ts" data-tool="pan" title="Posun">' + ICON.hand + '</button>' +
       '<button class="tb ts" data-tool="erase" title="Guma">' + ICON.erase + '</button>' +
-      '<button class="tb ts" data-tool="xsec" id="tXsec" title="Priečny rez – dva ťuky cez chodbu a tretí, kam ho umiestniť">' + ICON.xsec + '</button>' +
-      '<button class="tb ts" data-tool="note" id="tNote" title="Poznámka a foto – ťukni na miesto alebo na bod">' + ICON.photo + '</button>' +
+
       '<button class="tb tx t3" id="t3Top" title="Pohľad zhora">Pôdorys</button>' +
       '<button class="tb tx tdv" id="tAddRow" title="Nový zámer zapísaný ručne">+ riadok</button>' +
       '<button class="tb tx tdv" id="tSurvey" title="Vlastnosti merania">Meranie</button>' +
@@ -4694,15 +4767,6 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       if (b.id === 'tPen') { if (v.tool === 'pen') pal.hidden = !pal.hidden; else v.tool = 'pen'; syncTools(); return; }
       pal.hidden = true;
       if (b.dataset.col) { v.tool = 'pen'; v.col = b.dataset.col; }
-      else if (b.dataset.tool === 'note') {
-        if (v.tool === 'note') v.tool = v.prevTool || 'pan';
-        else { if (v.tool !== 'xsec') v.prevTool = v.tool; v.tool = 'note'; v.xs = null; toast('Ťukni do náčrtu na miesto alebo na bod'); }
-      }
-      else if (b.dataset.tool === 'xsec') {
-        if (v.tool === 'xsec') { v.tool = v.prevTool || 'pan'; v.xs = null; }
-        else { if (v.tool !== 'note') v.prevTool = v.tool; v.tool = 'xsec'; v.xs = { taps: [], st: null }; toast('Priečny rez: ťukni na dva body cez chodbu, potom kam ho umiestniť'); }
-        v.requestRender();
-      }
       else if (b.dataset.tool) { v.tool = b.dataset.tool; v.xs = null; v.requestRender(); }
       else if (b.id === 'tCenter') v.center();
       else if (b.id === 'tFit') v.fit();
@@ -4810,6 +4874,19 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
       const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
       s.querySelector('.skU').onclick = () => histStep(-1, skKinds(v().proj)); s.querySelector('.skR').onclick = () => histStep(1, skKinds(v().proj));
+      s.querySelector('.skX').innerHTML = ICON.xsec; s.querySelector('.skN').innerHTML = ICON.photo;
+      s.querySelector('.skX').onclick = () => {   // priečny rez: dva ťuky cez chodbu a tretí, kam ho umiestniť
+        const w = v();
+        if (w.tool === 'xsec') { w.tool = w.prevTool || 'pan'; w.xs = null; }
+        else { if (w.tool !== 'note') w.prevTool = w.tool; w.tool = 'xsec'; w.xs = { taps: [], st: null }; toast('Priečny rez: ťukni na dva body cez chodbu, potom kam ho umiestniť'); }
+        syncTools(); w.requestRender();
+      };
+      s.querySelector('.skN').onclick = () => {   // poznámka a foto: ťuk na miesto alebo na bod
+        const w = v();
+        if (w.tool === 'note') w.tool = w.prevTool || 'pan';
+        else { if (w.tool !== 'xsec') w.prevTool = w.tool; w.tool = 'note'; w.xs = null; toast('Ťukni do náčrtu na miesto alebo na bod'); }
+        syncTools(); w.requestRender();
+      };
     }
     $('#emptyDev').onclick = deviceDialog;
     document.addEventListener('visibilitychange', () => {
