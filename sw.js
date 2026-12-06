@@ -1,5 +1,5 @@
 // WebTopo – offline cache. Pri novej verzii zmeň VERSION.
-const VERSION = 'webtopo-20261206-1649';
+const VERSION = 'webtopo-20261206-1703';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => {
   // cache: 'reload' – nová verzia si súbory stiahne zo siete, nie zo starej HTTP cache prehliadača

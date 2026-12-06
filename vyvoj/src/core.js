@@ -1188,7 +1188,8 @@
     if (sr) {
       let k = 2;
       const day = sr.v[k++], team = sr.v[k++], decl = dbv > 14 ? +sr.v[k++] : 0, com = sr.v[k++], init = dbv > 22 ? sr.v[k++] : '';
-      s.date = parseDate(day) || s.date; s.team = team || ''; s.decl = isFinite(decl) ? decl : 0; s.comment = com || '';
+      // deklinácia 1080 (a nad 720) = v TopoDroide nezadaná
+      s.date = parseDate(day) || s.date; s.team = team || ''; s.decl = isFinite(decl) && Math.abs(decl) < 720 ? decl : 0; s.comment = com || '';
       s.tdInit = init;
     }
     const t0 = Date.parse(s.date + 'T12:00:00');
@@ -1229,6 +1230,11 @@
       if (cs && /5514|jtsk/i.test(cs) && v.length > 13) s.fix = { st: v[2], cs: 'EPSG:5514', x: +v[11], y: +v[12], z: +v[13] };
       else s.fix = { st: v[2], cs: 'long-lat', x: +(+v[3]).toFixed(7), y: +(+v[4]).toFixed(7), z: +(+v[6] || +v[5]).toFixed(1) };
     }
+    // poznámky: súbor <meranie>.txt z archívu a komentáre staníc
+    const note = files.get(s.name + '.txt') || files.get((man[2] || '').trim() + '.txt');
+    const notes = [s.comment, note ? td.decode(note).trim() : ''];
+    for (const r of rows) if (r.table === 'stations' && r.v[2] && r.v[3]) notes.push(r.v[2] + ': ' + r.v[3]);
+    s.comment = notes.filter(Boolean).join('\n');
     const legs = s.shots.filter(x => x.to);
     if (legs.length) { s.cur = legs[legs.length - 1].to; s.ext = legs[legs.length - 1].ext; } else s.cur = s.shots[s.shots.length - 1].from;
     s.next = suggestNext(s, s.cur);

@@ -630,6 +630,7 @@ const tdSql = [
     [7, '', '2', 1.5, 270, 20, 1, 0, 0, '', 1764500060], [8, '2', '3', 5, 0, -30, -1, 0, 0, '', 1764500070], [9, '3', '', 1.2, 90, 0, 1, 6, 0, '', 1764500080],
     [10, '3', '2', 5, 180, 30, 1, 3, 0, '', 1764500090]
   ].map(v => 'INSERT into shots values( 1, ' + v[0] + ', "' + v[1] + '", "' + v[2] + '", ' + v[3].toFixed(3) + ', ' + v[4].toFixed(2) + ', ' + v[5].toFixed(2) + ', 0.00, 1.00, 1.00, 60.00, ' + v[6] + ', 0, ' + v[7] + ', ' + v[8] + ', "' + v[9] + '", 0, ' + v[10] + ', 0, 0.00, "AA:BB", 0, 0, 0, 0, 0, 0, 0, 0 );'),
+  'INSERT into stations values( 1, 0, "2", "pod balvanom", 0, "", "", 0 );',
   'INSERT into fixeds values( 1, 1, "1", 19.6012345, 49.0812345, 780.00, 740.50, "", 0, 0, "", 0.0000000, 0.0000000, 0.0, 0, 0, 0.0000, 0.0, 0.0, 1.000000, 1.000000 );'
 ].join('\n') + '\n';
 const enc = s => new TextEncoder().encode(s);
@@ -640,7 +641,7 @@ okA('TopoDroid: archív zip – zámery, ťahy z viacerých zámerov, náčrty u
     areas: [{ th: 'water', pts: [[290, 110], [310, 110], [310, 130], [290, 130]] }], points: [['sand', 305, 125], ['label', 300, 100]] });
   const prof = tdrBytes({ name: 'Testovacia-1s', type: 2, start: '1', stations: [['1', 100, 120], ['2', 300, 120]], lines: [{ th: 'wall', pts: [[300, 100], [320, 100]] }] });
   const xs = tdrBytes({ name: 'Testovacia-xx0', type: 0, lines: [{ th: 'wall', pts: [[0, 0], [10, 10]] }] });
-  const z = javaZip([['manifest', enc('6.3.63 603063\n60\nTestovacia\n2026.12.06\n')], ['survey.sql', enc(tdSql)], ['Testovacia-1p.tdr', plan], ['Testovacia-1s.tdr', prof], ['Testovacia-xx0.tdr', xs], ['Testovacia-1p.tdr.bck2', plan]]);
+  const z = javaZip([['manifest', enc('6.3.63 603063\n60\nTestovacia\n2026.12.06\n')], ['survey.sql', enc(tdSql)], ['Testovacia-1p.tdr', plan], ['Testovacia-1s.tdr', prof], ['Testovacia-xx0.tdr', xs], ['Testovacia-1p.tdr.bck2', plan], ['Testovacia.txt', enc('3 na 2 o 40 cm nižšie\n')]]);
   const files = await WT.unzip(z);
   assert.deepStrictEqual([...files.keys()].slice(0, 3), ['manifest', 'survey.sql', 'Testovacia-1p.tdr']);
   const { s, cnt, sum } = await WT.fromTopoDroid(files);
@@ -650,6 +651,7 @@ okA('TopoDroid: archív zip – zámery, ťahy z viacerých zámerov, náčrty u
   assert.strictEqual(legs[0].raw.length, 3); near(legs[0].d, 10, 1e-9); near(legs[0].a, 90, 0.01); assert.strictEqual(legs[0].c, 'prvý'); assert.strictEqual(legs[0].t, 1764500000000);
   assert.deepStrictEqual(spl.map(x => [x.from, x.d, Math.round(x.a), x.i, !!x.scan]), [['2', 2.5, 180, 10, false], ['2', 1.5, 90, -20, false], ['3', 1.2, 90, 0, true]]);
   assert.deepStrictEqual(cnt, { deleted: 1, blank: 1, back: 1 });
+  assert.strictEqual(s.comment, 'pozn\n3 na 2 o 40 cm nižšie\n2: pod balvanom');
   assert.deepStrictEqual(s.fix, { st: '1', cs: 'long-lat', x: 19.6012345, y: 49.0812345, z: 740.5 });
   assert.deepStrictEqual([sum.plan, sum.elev, sum.other, sum.lines, sum.areas, sum.points], [1, 1, 1, 3, 1, 1]);
   const g = WT.compute(s), abs = (st, p) => { const o = p === 'plan' ? [g.pos.get(st.anc).x, g.pos.get(st.anc).y] : [g.pos.get(st.anc).ex, g.pos.get(st.anc).z]; return st.pts.map((v, k) => v + o[k & 1]); };
@@ -661,6 +663,11 @@ okA('TopoDroid: archív zip – zámery, ťahy z viacerých zámerov, náčrty u
   assert.strictEqual(s.sketch.plan.find(x => x.col === 'blue').pts.length, 10);
   const dot = s.sketch.plan.find(x => x.col === 'brown'); assert.strictEqual(dot.pts.length, 2);
   const pw = s.sketch.elev[0], e = abs(pw, 'elev'); assert.strictEqual(pw.anc, '2'); near(e[0], g.pos.get('2').ex, 1e-6); near(e[1], g.pos.get('2').z + 1, 1e-6);
+});
+okA('TopoDroid: nezadaná deklinácia (1080) = 0', async () => {
+  const sql = tdSql.replace('4.1000', '1080.0000');
+  const { s } = await WT.fromTopoDroid(await WT.unzip(javaZip([['manifest', enc('6.3.63 603063\n60\nTestovacia\n2026.12.06\n')], ['survey.sql', enc(sql)]])));
+  assert.strictEqual(s.decl, 0);
 });
 okA('TopoDroid: samostatný .tdr do otvoreného merania; bez známych staníc nič', async () => {
   const s = WT.newSurvey('x'); s.start = '1';
