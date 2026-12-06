@@ -174,7 +174,7 @@
       v: 1, id: uid(), name: name || 'Meranie', created: now, modified: now, date: isoDate(now),
       decl: 0, team: '', comment: '', fix: null, attach: '', links: [], gps: null,
       start: '1', cur: '1', next: '2', ext: 1,
-      shots: [], sketch: { plan: [], elev: [] }, notes: [], log: [],
+      shots: [], sketch: { plan: [], elev: [] }, notes: [], sections: [], log: [],
       scraps: { plan: [{ id: 'p1', name: '1', st: null }], elev: [{ id: 'e1', name: '1', st: null }] }, act: { plan: 'p1', elev: 'e1' }
     };
   }
@@ -186,7 +186,9 @@
     out.log = s.log || [];
     out.links = Array.isArray(s.links) ? s.links.filter(l => l && l.st && l.ref) : [];
     out.notes = (Array.isArray(s.notes) ? s.notes : []).filter(n => n && n.id && (n.st || (n.proj && n.pts)))
-      .map(n => Object.assign({}, n, { text: String(n.text || ''), photos: Array.isArray(n.photos) ? n.photos.filter(x => x && x.id) : [] }));
+      .map(n => Object.assign({}, n, { text: String(n.text || ''), photos: Array.isArray(n.photos) ? n.photos.filter(x => x && x.id) : [],
+        audio: Array.isArray(n.audio) ? n.audio.filter(x => x && x.id) : [] }));
+    out.sections = (Array.isArray(s.sections) ? s.sections : []).filter(x => x && x.id && x.proj && x.at && x.at.pts && (x.st || (x.cut && x.cut.pts)));
     if (!out.next) out.next = suggestNext(out, out.cur);
     if (!s.scraps) { out.scraps = null; out.act = null; }
     ensureScraps(out);
@@ -337,6 +339,7 @@
     if (s.gps && s.gps.st === from) s.gps.st = to;
     for (const l of s.links || []) if (l.st === from) l.st = to;
     for (const x of s.notes || []) { if (x.st === from) x.st = to; if (x.anc === from) x.anc = to; }
+    for (const x of s.sections || []) { if (x.st === from) x.st = to; for (const a of [x.cut, x.at]) if (a && a.anc === from) a.anc = to; }
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
     return n;
@@ -647,11 +650,13 @@
       st.anc = s.start; st.o = [+q[0].toFixed(3), +q[1].toFixed(3)];
       st.pts = a.map((v, k) => +(v - st.o[k & 1]).toFixed(3));
     }
-    for (const n of s.notes || []) {
-      if (!n.proj || n.anc !== old || !g.pos.has(s.start)) continue;
-      const a = strokeAbs(n, g0, n.proj), q = projXY(g.pos.get(s.start), n.proj);
-      n.anc = s.start; n.o = [+q[0].toFixed(3), +q[1].toFixed(3)]; n.pts = [+(a[0] - n.o[0]).toFixed(3), +(a[1] - n.o[1]).toFixed(3)];
-    }
+    const reanchor = (x, proj) => {
+      if (!x || x.anc !== old || !g.pos.has(s.start)) return;
+      const a = strokeAbs(x, g0, proj), q = projXY(g.pos.get(s.start), proj);
+      x.anc = s.start; x.o = [+q[0].toFixed(3), +q[1].toFixed(3)]; x.pts = a.map((v, k) => +(v - x.o[k & 1]).toFixed(3));
+    };
+    for (const n of s.notes || []) if (n.proj) reanchor(n, n.proj);
+    for (const x of s.sections || []) { reanchor(x.cut, x.proj); reanchor(x.at, x.proj); }
     for (const k of ['gps', 'fix']) if (s[k] && s[k].st === old) s[k].st = s.start;
     for (const p of ['plan', 'elev']) for (const sc of (s.scraps && s.scraps[p]) || []) if (sc.st === old) sc.st = s.start;
     return true;
@@ -679,36 +684,114 @@
   }
   const noteStation = (n, geo) => n.st || nearestStation(geo, n.proj, strokeAbs(n, geo, n.proj));
   const PHOTO_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif' };
+  const AUDIO_EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav' };
   const fileSafe = n => String(n).replace(/[\\/:*?"<>|\s]+/g, '_');
-  // id fotky → _data/<bod>_<poradie>.<prípona>; poradie pri bode podľa času poznámok
+  const baseType = x => String(x || '').split(';')[0].trim().toLowerCase();
+  // id fotky / nahrávky → _data/<bod>_<poradie>.<prípona>; fotky a nahrávky majú pri bode vlastné poradie podľa času poznámok
   function photoFiles(s, geo) {
     geo = geo || compute(s);
     const cnt = new Map(), out = new Map();
     for (const n of (s.notes || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0))) {
       const st = fileSafe(noteStation(n, geo) || 'foto');
-      for (const ph of n.photos || []) {
-        const k = (cnt.get(st) || 0) + 1; cnt.set(st, k);
-        out.set(ph.id, '_data/' + st + '_' + k + '.' + (PHOTO_EXT[ph.type] || 'jpg'));
+      for (const [list, kind, ext, def] of [[n.photos || [], 'f', PHOTO_EXT, 'jpg'], [n.audio || [], 'a', AUDIO_EXT, 'webm']]) for (const m of list) {
+        const key = st + '\u0000' + kind, k = (cnt.get(key) || 0) + 1; cnt.set(key, k);
+        out.set(m.id, '_data/' + st + '_' + k + '.' + (ext[baseType(m.type)] || def));
       }
     }
     return out;
   }
   const thQuote = x => '"' + String(x).replace(/\r?\n+/g, ' ').replace(/"/g, '""').trim() + '"';
+  // ---------- priečne rezy ----------
+  // s.sections: { id, proj, sc, at } + st (rez bodu: kolmo na chodbu cez bod) alebo cut (rez cez mapu dvoma bodmi);
+  // at = miesto, kam sa rez nakreslí. Čiary rezu aj miesto sú ukotvené k najbližšej stanici ako čiary náčrtu.
+  // Návod rezu sa počíta stále nanovo: rozsah z čiar náčrtu (ľubovoľnej farby) a pri bode do 1 m aj stanica so zámermi
+  // do 1,5 m od roviny rezu. Súradnice návodu (h, v): h vodorovne zľava doprava (pri pohľade v smere chodby), v hore.
+  function anchoredAt(abs, geo, proj) { const st = makeStroke(abs, null, geo, proj); return { anc: st.anc, o: st.o, pts: st.pts }; }
+  function makeSection(geo, proj, o) {
+    const x = { id: uid(), proj, at: anchoredAt(o.at, geo, proj), t: Date.now() };
+    if (o.st) x.st = o.st; else x.cut = anchoredAt(o.cut, geo, proj);
+    if (o.sc) x.sc = o.sc;
+    return x;
+  }
+  // vodorovný smer chodby v bode (os medzi ťahom dnu a von), v pôdorysných súradniciach
+  function passageDir(geo, st) {
+    const P = geo.pos.get(st); if (!P) return [0, 1];
+    const nz = v => { const l = Math.hypot(v[0], v[1]); return l > 1e-6 ? [v[0] / l, v[1] / l] : null; };
+    let din = null, dout = null;
+    if (P.pn && geo.pos.has(P.pn)) { const Q = geo.pos.get(P.pn); din = nz([P.x - Q.x, P.y - Q.y]); }
+    for (const Q of geo.pos.values()) if (Q.pn === st && (dout = nz([Q.x - P.x, Q.y - P.y]))) break;
+    return (din && dout && nz([din[0] + dout[0], din[1] + dout[1]])) || din || dout || [0, 1];
+  }
+  function segT(A, x1, y1, x2, y2) {   // priesečník úsečky A s úsečkou (x1,y1)-(x2,y2): parameter na A v <0, 1>
+    const rx = A[2] - A[0], ry = A[3] - A[1], sx = x2 - x1, sy = y2 - y1, den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-12) return null;
+    const qx = x1 - A[0], qy = y1 - A[1], t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+  }
+  function sectionGuide(s, geo, sec) {
+    const proj = sec.proj, R = 15;
+    let stn = sec.st && geo.pos.has(sec.st) ? sec.st : null, A;
+    const byStation = !!stn;
+    if (byStation) {
+      const q = projXY(geo.pos.get(stn), proj);
+      if (proj === 'plan') { const d = passageDir(geo, stn), u = [d[1], -d[0]]; A = [q[0] - R * u[0], q[1] - R * u[1], q[0] + R * u[0], q[1] + R * u[1]]; }
+      else A = [q[0], q[1] + R, q[0], q[1] - R];
+    } else if (sec.cut) A = strokeAbs(sec.cut, geo, proj);
+    else return null;
+    const L = Math.hypot(A[2] - A[0], A[3] - A[1]) || 1, u = [(A[2] - A[0]) / L, (A[3] - A[1]) / L];
+    if (!stn) {   // bod do 1 m od čiary rezu
+      let bd = 1.0;
+      for (const [name, P] of geo.pos) {
+        const q = projXY(P, proj), t = Math.max(0, Math.min(L, (q[0] - A[0]) * u[0] + (q[1] - A[1]) * u[1]));
+        const d = Math.hypot(q[0] - A[0] - t * u[0], q[1] - A[1] - t * u[1]);
+        if (d <= bd) { bd = d; stn = name; }
+      }
+    }
+    let t0 = null;
+    if (stn) { const q = projXY(geo.pos.get(stn), proj); t0 = (q[0] - A[0]) * u[0] + (q[1] - A[1]) * u[1]; }
+    const ts = [];
+    for (const st of (s.sketch && s.sketch[proj]) || []) {
+      const p = strokeAbs(st, geo, proj);
+      for (let k = 0; k + 3 < p.length; k += 2) { const t = segT(A, p[k], p[k + 1], p[k + 2], p[k + 3]); if (t != null) ts.push(t * L); }
+    }
+    ts.sort((a, b) => a - b);
+    let lo = null, hi = null;
+    if (byStation) { for (const t of ts) { if (t < t0) lo = t; else if (hi == null) hi = t; } }   // najbližšie steny z oboch strán
+    else if (ts.length) { lo = ts[0]; hi = ts[ts.length - 1]; }                               // vonkajšie obrysy
+    if (t0 == null) t0 = lo != null && hi != null ? (lo + hi) / 2 : L / 2;
+    // v pôdoryse rozsah vodorovne (šírka), v reze zvislo (výška)
+    const marks = [lo, hi].filter(x => x != null).map(t => proj === 'plan' ? [t - t0, 0] : [0, (t - t0) * u[1]]);
+    const splays = [];
+    if (stn) {
+      const d = passageDir(geo, stn), n = proj === 'plan' ? [-u[1], u[0]] : d, hd = proj === 'plan' ? u : [d[1], -d[0]];
+      for (const sg of geo.segs) {
+        if (sg.kind !== 'splay' || sg.from !== stn) continue;
+        const dx = sg.p[2] - sg.p[0], dy = sg.p[3] - sg.p[1], dz = sg.e[3] - sg.e[1];
+        if (Math.abs(dx * n[0] + dy * n[1]) > 1.5) continue;
+        splays.push([+(dx * hd[0] + dy * hd[1]).toFixed(3), +dz.toFixed(3)]);
+      }
+    }
+    const a = byStation ? Math.min(lo != null ? lo : t0 - 2, t0 - 0.5) - 0.5 : 0, b = byStation ? Math.max(hi != null ? hi : t0 + 2, t0 + 0.5) + 0.5 : L;
+    return { stn, marks: marks.map(m => m.map(v => +v.toFixed(3))), splays, line: [A[0] + a * u[0], A[1] + a * u[1], A[0] + b * u[0], A[1] + b * u[1]], u };
+  }
+
   // popisy bodov do centreline: station <bod> "popis"; fotky bodu ako komentár
   function stationNoteLines(s, files) {
     const names = new Set(); for (const sh of s.shots) { names.add(sh.from); if (sh.to) names.add(sh.to); }
     const by = new Map();
     for (const n of s.notes || []) {
       if (!n.st || !names.has(n.st)) continue;
-      const e = by.get(n.st) || { t: [], f: [] };
+      const e = by.get(n.st) || { t: [], f: [], a: [] };
       if (n.text.trim()) e.t.push(n.text.trim());
       for (const ph of n.photos) if (files.has(ph.id)) e.f.push(files.get(ph.id));
+      for (const au of n.audio || []) if (files.has(au.id)) e.a.push(files.get(au.id));
       by.set(n.st, e);
     }
     const L = [];
     for (const [st, e] of by) {
       if (e.t.length) L.push('  station ' + st + ' ' + thQuote(e.t.join('; ')));
       for (const f of e.f) L.push('  # foto ' + st + ': ' + f);
+      for (const f of e.a) L.push('  # zvuk ' + st + ': ' + f);
     }
     return L;
   }
@@ -878,6 +961,7 @@
           L.push('  point ' + X(r) + ' ' + Y(r) + ' photo -attr foto "' + (files.get(ph.id) || '') + '"');
         });
         if (txt) L.push('  point ' + X(q) + ' ' + Y(q) + ' remark -align b -text ' + thQuote(txt.replace(/\r?\n/g, '<br>')));
+        for (const au of n.audio || []) L.push('  # zvuk: ' + (files.get(au.id) || ''));   // Therion nemá bod pre zvuk
       }
       L.push('endscrap');
     }
@@ -1663,7 +1747,7 @@
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
     compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, crc32, zip, Simulator,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, AUDIO_EXT, makeSection, sectionGuide, passageDir, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };

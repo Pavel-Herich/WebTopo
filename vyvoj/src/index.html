@@ -120,7 +120,7 @@ body.view3d #tools,body.dataview #tools{display:flex;justify-content:flex-start;
 body.view3d #tools .tb:not(.tx),body.dataview #tools .tb:not(.tx){flex:none;width:38px}
 body.view3d #tools .tx,body.dataview #tools .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.view3d #tZin,body.dataview #tDUndo{margin-left:auto}
-body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 304px) / 7 - 4px))}
+body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 342px) / 8 - 4px))}
 body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
 #tools .tb:disabled{opacity:.35}
 #tentry{display:none}#tentry.open{display:table-row-group}
@@ -152,6 +152,11 @@ body.land #tools .tb.tx{grid-column:span 2;width:auto;padding:0 4px}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .ph .rm{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:12px}
 .btn svg{width:18px;height:18px;vertical-align:-4px;margin-right:4px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}.grid3 .btn{padding:0 6px;white-space:nowrap}
+#nRec.rec{background:#b71c1c;border-color:#e57373;color:#fff}
+.aus{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}.aus:empty{display:none}
+.au{display:flex;align-items:center;gap:6px}.au>svg{flex:none;color:var(--muted)}.au audio{flex:1;min-width:0;height:36px}
+.au .rm{flex:none;width:28px;height:28px;border-radius:50%;border:0;background:var(--panel2);color:var(--text)}
 .phview{position:fixed;inset:0;z-index:200;background:#000;display:grid;place-items:center}
 .phview img{max-width:100%;max-height:100%;object-fit:contain}.phview .x{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;color:#fff;background:#0008}
 /* náčrt: žiadne natívne podržanie (výber textu, ponuka obrázka) */

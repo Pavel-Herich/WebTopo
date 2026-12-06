@@ -610,6 +610,43 @@ ok('Poznámky a fotky: k bodu do .th, miesto v náčrte do .th2 (remark + photo)
   const back = WT.normalizeSurvey(JSON.parse(JSON.stringify(s)));
   assert.strictEqual(back.notes.length, 4); assert.strictEqual(back.notes[0].photos.length, 2);
 });
+ok('Priečny rez: rozsah z čiar náčrtu, bod do 1 m, zámery ±1,5 m od roviny', () => {
+  const s = WT.newSurvey('r'); s.start = '1';
+  const L = (id, f, t, d, a, i) => ({ id, from: f, to: t, d, a, i, ext: 1, t: 0, c: '' });
+  s.shots.push(L('a', '1', '2', 5, 90, 0), L('b', '2', '3', 5, 90, 0),
+    L('s1', '2', '', 1, 0, 0), L('s2', '2', '', 2, 0, 90), L('s3', '2', '', 3, 90, 0), L('s4', '2', '', 1.5, 45, 0), L('s5', '2', '', 2, 80, 0));
+  const g = WT.compute(s);
+  s.sketch.plan.push(WT.makeStroke([-1, 1, 11, 1], 'black', g, 'plan'), WT.makeStroke([-1, -1.5, 11, -1.5], 'brown', g, 'plan'));
+  s.sketch.elev.push(WT.makeStroke([-1, 2, 11, 2], 'black', g, 'elev'), WT.makeStroke([-1, -1, 11, -1], 'black', g, 'elev'));
+  const near = (a, b) => a.length === b.length && a.every((p, k) => Math.abs(p[0] - b[k][0]) < 1e-3 && Math.abs(p[1] - b[k][1]) < 1e-3);
+  // rez bodu 2 v pôdoryse: chodba na východ → vľavo sever 1 m, vpravo juh 1,5 m; zámery: sever, hore, 45° (do 1,5 m od roviny)
+  let r = WT.sectionGuide(s, g, WT.makeSection(g, 'plan', { st: '2', at: [5, -6] }));
+  assert.strictEqual(r.stn, '2'); assert(near(r.marks, [[-1, 0], [1.5, 0]]), JSON.stringify(r.marks));
+  assert(near(r.splays.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), [[-1.061, 0], [-1, 0], [0, 2]]), JSON.stringify(r.splays));
+  // rez cez mapu ďaleko od bodov: vonkajšie obrysy, stred medzi nimi, bez zámerov
+  r = WT.sectionGuide(s, g, WT.makeSection(g, 'plan', { cut: [2, 3, 2, -3], at: [2, -6] }));
+  assert.strictEqual(r.stn, null); assert(near(r.marks, [[-1.25, 0], [1.25, 0]]), JSON.stringify(r.marks)); assert.strictEqual(r.splays.length, 0);
+  // rez cez mapu 0,5 m od bodu 2: aj bod a jeho zámery
+  r = WT.sectionGuide(s, g, WT.makeSection(g, 'plan', { cut: [5.5, 3, 5.5, -3], at: [5, -6] }));
+  assert.strictEqual(r.stn, '2'); assert(near(r.marks, [[-1, 0], [1.5, 0]])); assert.strictEqual(r.splays.length, 3);
+  // rozvinutý rez: bod 2 → strop 2 m, dno 1 m; zámery vľavo/hore
+  r = WT.sectionGuide(s, g, WT.makeSection(g, 'elev', { st: '2', at: [5, -5] }));
+  assert(near(r.marks.slice().sort((a, b) => a[1] - b[1]), [[0, -1], [0, 2]]), JSON.stringify(r.marks));
+  assert(r.splays.some(p => Math.abs(p[0] + 1) < 1e-3 && Math.abs(p[1]) < 1e-3) && r.splays.some(p => Math.abs(p[1] - 2) < 1e-3));
+  // premenovanie a záloha
+  const x = WT.makeSection(g, 'plan', { st: '2', at: [5, -6] }); s.sections.push(x);
+  WT.renameStation(s, '2', '2b'); assert.strictEqual(x.st, '2b');
+  assert.strictEqual(WT.normalizeSurvey(JSON.parse(JSON.stringify(s))).sections.length, 1);
+});
+ok('Nahrávky: _data/<bod>_<poradie>.webm, v .th a .th2 ako komentár', () => {
+  const s = WT.newSurvey('a'); s.start = '1';
+  s.shots.push({ id: 'a', from: '1', to: '2', d: 10, a: 90, i: 0, ext: 1, t: 0, c: '' });
+  const g = WT.compute(s), m = WT.makeNote([9, 1], 'plan', g); m.text = 'kvapká'; m.photos = [{ id: 'p', type: 'image/jpeg' }]; m.audio = [{ id: 'z', type: 'audio/webm;codecs=opus' }];
+  s.notes.push(m, { id: 'n', st: '1', text: '', photos: [], audio: [{ id: 'z2', type: 'audio/mp4' }], t: 1 });
+  assert.deepStrictEqual([...WT.photoFiles(s).entries()], [['z2', '_data/1_1.m4a'], ['p', '_data/2_1.jpg'], ['z', '_data/2_1.webm']]);
+  assert(WT.toTherion(s).includes('  # zvuk 1: _data/1_1.m4a'));
+  assert(WT.toTh2(s, 'plan', 'a_p').includes('  # zvuk: _data/2_1.webm'));
+});
 // ---- TopoDroid: archív zip (manifest, survey.sql, .tdr) ----
 const zlib = require('zlib');
 function tdrBytes(o) {   // zapisovač .tdr ako DrawingIO (DataOutputStream, verzia 604098)
