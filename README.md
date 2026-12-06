@@ -102,6 +102,7 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
   - ťuk na bod: v hlavičke menu bodu je tá istá ikonka – poznámka a fotky k bodu bez polohy;
   - fotky sa ukladajú v plnej veľkosti v telefóne (IndexedDB) spolu s meraním; Odfotiť otvorí fotoaparát, Z galérie vyberie hotové;
   - miesto v náčrte je ukotvené k najbližšej stanici ako čiary, ťuk na ikonku ho otvorí (úprava, ďalšie fotky, vymazanie).
+  - ikonka je bez rámika, pod ňou prvých 10 znakov popisu; má najviac 22 px, no nikdy nie viac ako 1 m v náčrte (pri bode 15 px a 0,7 m), takže pri oddialení sa zmenšuje s mapou.
 - **Kreslenie:** hrúbka čiary = pero (tenké 1, stredné 2, hrubé 3) × 0,75 × priblíženie/40 bodov obrazovky, kde priblíženie je v px/m. Čiara hrubne s priblížením až po najväčšie (800 px/m: stredné 30 bodov); pod 24 px/m ostane rovnaká (stredné 0,9 bodu), aby nezmizla. Pero sa nastavuje v Nastaveniach a platí pre čiary nakreslené potom.
 - **3D náhľad:** polygón farebne podľa výšky, bočné zámery sivo, stanice s názvami, aktuálna žltá. Ťahanie otáča, dva prsty približujú a posúvajú, dvojité ťuknutie ukáže celé. Panel nad spodnou lištou ako v náčrte: vľavo Pôdorys a Bokom, vpravo +, −, vycentrovať na aktuálnu stanicu (priblíženie ostane, aj v náčrte) a celé (rovnaké ikony, poradie, miesta a rozostupy ako v náčrte). Mierka vľavo dole ako v náčrte (svetlá na tmavom), smery S, V a hore vpravo hore.
 - Pri spustení sa na sekundu ukáže **WebTopo – A simple cave surveying tool**.
@@ -132,7 +133,7 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
 - `test/core.test.js` (`node test/core.test.js`): 48 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 212 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/ui_test.py`: 213 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

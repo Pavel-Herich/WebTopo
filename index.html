@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261206-1746">
+<meta name="build" content="20261206-1759">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -1925,7 +1925,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.39';
+  const APP_VERSION = '1.40';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -3246,41 +3246,47 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       c.stroke();
     }
     pt(e) { const r = this.cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-    // ikonka foto+ (fotoaparát s plusom); pod ňou popis
-    noteIcon(c, X, Y, r, hasPh) {
-      c.save(); c.translate(X, Y);
-      c.fillStyle = 'rgba(255,255,255,.92)'; c.strokeStyle = '#1565c0'; c.lineWidth = 1.5;
-      c.beginPath(); if (c.roundRect) c.roundRect(-r, -r, 2 * r, 2 * r, r * 0.35); else c.rect(-r, -r, 2 * r, 2 * r); c.fill(); c.stroke();
-      const k = r / 12; c.scale(k, k); c.translate(-11, -11); c.lineWidth = 1.6 / k; c.lineJoin = 'round'; c.lineCap = 'round';
-      c.strokeStyle = hasPh ? '#1565c0' : '#455a64';
-      c.beginPath(); c.moveTo(14.5, 6.5); c.lineTo(13.2, 6.5); c.lineTo(11.8, 4.5); c.lineTo(7.2, 4.5); c.lineTo(5.8, 6.5); c.lineTo(4, 6.5);
-      c.quadraticCurveTo(2.5, 6.5, 2.5, 8); c.lineTo(2.5, 17.5); c.quadraticCurveTo(2.5, 19, 4, 19); c.lineTo(17, 19); c.quadraticCurveTo(18.5, 19, 18.5, 17.5); c.lineTo(18.5, 13); c.stroke();
-      c.beginPath(); c.arc(10.5, 12.5, 3.3, 0, Math.PI * 2); c.stroke();
-      c.beginPath(); c.moveTo(19, 3); c.lineTo(19, 9.5); c.moveTo(15.75, 6.25); c.lineTo(22.25, 6.25); c.stroke();
+    // ikonka foto+ (fotoaparát s plusom) bez rámika, pod ňou prvých 10 znakov popisu;
+    // veľkosť najviac 22 px, no nikdy nie väčšia ako 1 m v náčrte (pri bode 15 px a 0,7 m)
+    noteSize(n) { return n.proj === this.proj ? Math.min(22, 1.0 * this.v.s) : Math.min(15, 0.7 * this.v.s); }
+    noteIcon(c, X, Y, size, hasPh) {
+      const k = size / 22;
+      c.save(); c.translate(X, Y); c.scale(k, k); c.translate(-12.4, -11.8);
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      const glyph = () => {
+        c.beginPath(); c.moveTo(14.5, 6.5); c.lineTo(13.2, 6.5); c.lineTo(11.8, 4.5); c.lineTo(7.2, 4.5); c.lineTo(5.8, 6.5); c.lineTo(4, 6.5);
+        c.quadraticCurveTo(2.5, 6.5, 2.5, 8); c.lineTo(2.5, 17.5); c.quadraticCurveTo(2.5, 19, 4, 19); c.lineTo(17, 19); c.quadraticCurveTo(18.5, 19, 18.5, 17.5); c.lineTo(18.5, 13);
+        c.moveTo(13.8, 12.5); c.arc(10.5, 12.5, 3.3, 0, Math.PI * 2);
+        c.moveTo(19, 3); c.lineTo(19, 9.5); c.moveTo(15.75, 6.25); c.lineTo(22.25, 6.25);
+      };
+      glyph(); c.strokeStyle = 'rgba(251,250,245,.92)'; c.lineWidth = 4.4; c.stroke();   // svetlý okraj kvôli čiaram pod ikonkou
+      glyph(); c.strokeStyle = hasPh ? '#1565c0' : '#455a64'; c.lineWidth = 1.8; c.stroke();
       c.restore();
     }
     drawNotes(c, W, H, sc) {
       if (!sv.notes || !sv.notes.length) return;
-      c.textBaseline = 'top'; c.textAlign = 'center'; c.font = '600 11px system-ui, sans-serif';
+      c.textBaseline = 'top'; c.textAlign = 'center';
       for (const n of sv.notes) {
-        let X, Y, r = 10;
+        let X, Y;
+        const size = this.noteSize(n);
         if (n.proj === this.proj) [X, Y] = this.noteXY(n);
-        else if (n.st && geo.pos.has(n.st)) { const q = this.xy(geo.pos.get(n.st)); X = this.sx(q[0]) - 12; Y = this.sy(q[1]) - 12; r = 7; }
+        else if (n.st && geo.pos.has(n.st)) { const q = this.xy(geo.pos.get(n.st)); X = this.sx(q[0]) - size * 0.75; Y = this.sy(q[1]) - size * 0.75; }
         else continue;
-        if (X < -60 || Y < -40 || X > W + 60 || Y > H + 40) continue;
+        if (X < -60 || Y < -40 || X > W + 60 || Y > H + 40 || size < 2) continue;
         c.globalAlpha = n.proj && sc.many && n.sc && n.sc !== sc.id ? 0.35 : 1;
-        this.noteIcon(c, X, Y, r, n.photos.length > 0);
-        if (n.photos.length > 1) {
-          c.fillStyle = '#1565c0'; c.beginPath(); c.arc(X + r, Y - r, 6.5, 0, Math.PI * 2); c.fill();
-          c.fillStyle = '#fff'; c.font = '700 9px system-ui, sans-serif'; c.textBaseline = 'middle'; c.fillText(String(n.photos.length), X + r, Y - r + 0.5);
-          c.textBaseline = 'top'; c.font = '600 11px system-ui, sans-serif';
+        this.noteIcon(c, X, Y, size, n.photos.length > 0);
+        if (n.photos.length > 1 && size >= 14) {
+          const br = size * 0.27;
+          c.fillStyle = '#1565c0'; c.beginPath(); c.arc(X + size * 0.5, Y - size * 0.45, br, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#fff'; c.font = '700 ' + Math.round(br * 1.35) + 'px system-ui, sans-serif'; c.textBaseline = 'middle';
+          c.fillText(String(n.photos.length), X + size * 0.5, Y - size * 0.45 + 0.5); c.textBaseline = 'top';
         }
-        if (n.proj === this.proj && n.text.trim()) {
-          const lines = n.text.trim().split(/\n/).slice(0, 2).map(x => x.length > 28 ? x.slice(0, 27) + '…' : x);
-          lines.forEach((ln, i) => {
-            c.lineWidth = 3; c.strokeStyle = 'rgba(251,250,245,.92)'; c.strokeText(ln, X, Y + r + 3 + i * 13);
-            c.fillStyle = '#0d47a1'; c.fillText(ln, X, Y + r + 3 + i * 13);
-          });
+        const txt = n.text.trim().replace(/\s+/g, ' '), fs = Math.min(11, size * 0.5);
+        if (n.proj === this.proj && txt && fs >= 5) {
+          const ln = txt.length > 10 ? txt.slice(0, 10) + '…' : txt;
+          c.font = '600 ' + fs.toFixed(1) + 'px system-ui, sans-serif';
+          c.lineWidth = Math.max(2, fs * 0.28); c.strokeStyle = 'rgba(251,250,245,.92)'; c.strokeText(ln, X, Y + size / 2 + 2);
+          c.fillStyle = '#0d47a1'; c.fillText(ln, X, Y + size / 2 + 2);
         }
       }
       c.globalAlpha = 1; c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -3422,11 +3428,11 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     noteXY(n) { const a = WT.strokeAbs(n, geo, this.proj); return [this.sx(a[0]), this.sy(a[1])]; }
     noteAt(p) {
       if (!geo || !sv.notes) return null;
-      let best = null, bd = 20;
+      let best = null, bd = Infinity;
       for (const n of sv.notes) {
         if (n.proj !== this.proj) continue;
         const [X, Y] = this.noteXY(n), d = Math.hypot(X - p.x, Y - p.y);
-        if (d < bd) { bd = d; best = n; }
+        if (d < Math.max(12, this.noteSize(n) / 2 + 6) && d < bd) { bd = d; best = n; }
       }
       return best;
     }

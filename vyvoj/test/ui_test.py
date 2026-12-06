@@ -995,6 +995,12 @@ with sync_playwright() as p:
     nt = page.evaluate('WTapp.survey.notes.map(n => [n.proj, n.text, n.photos.length, !!n.anc])')
     check('poznámka na mieste v pôdoryse, ukotvená k stanici', nt == [['plan', 'sintre\nprievan', 1, True]], nt)
     page.screenshot(path=f'{OUT}/27_poznamka_v_nacrte.png')
+    ic = page.evaluate('''(() => { const v = WTapp.planView(), n = WTapp.survey.notes[0], s0 = v.v.s, st = { st: '2', proj: undefined }, r = [];
+      for (const s of [10, 100]) { v.v.s = s; r.push(v.noteSize(n), v.noteSize(st)); }
+      v.v.s = s0; const c = v.ctx, f = c.fillText, rr = c.roundRect, txt = []; let frames = 0;
+      c.fillText = function (s, ...a) { txt.push(String(s)); return f.call(this, s, ...a); }; c.roundRect = function (...a) { frames++; return rr.apply(this, a); };
+      v.render(); c.fillText = f; c.roundRect = rr; return [r, txt.filter(x => x.startsWith('sintre')), frames]; })()''')
+    check('ikonka bez rámika, najviac 1 m (pri bode 0,7 m), popis len 10 znakov', ic[0] == [10, 7, 22, 15] and ic[1] == ['sintre pri…'] and ic[2] == 0, ic)
     page.mouse.click(cvb['x'] + free[0], cvb['y'] + free[1]); page.wait_for_timeout(400)
     check('ťuk na ikonku otvorí poznámku s fotkou', page.input_value('#nText') == 'sintre\nprievan' and page.evaluate("(document.querySelector('#nPh img') || {}).src || ''").startswith('blob:'))
     page.click('#nPh img'); page.wait_for_timeout(200)
