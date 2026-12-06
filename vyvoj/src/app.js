@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.49';
+  const APP_VERSION = '1.50';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1068,7 +1068,7 @@
   }
   function applyHold() {
     const h = tblHold, w = $('#tblWrap'); if (!h || !w.clientHeight) return false;
-    if (!h.live && performance.now() > h.until) { tblHold = null; return false; }
+    if (!h.live && performance.now() > h.until && !document.body.classList.contains('kb')) { tblHold = null; return false; }   // drží, kým sa klávesnica nezavrie
     const off = tblRowOff(h.id); if (off == null) { tblHold = null; return false; }
     if (Math.abs(off - h.off) < 0.5) return true;
     const sp = $('#tblSpace'), want = Math.max(0, w.scrollTop + off - h.off), max = w.scrollHeight - w.clientHeight;
@@ -1108,16 +1108,19 @@
     // (pri úprave bunky: keď sa plocha zväčší alebo po potvrdení, riadok ostane na mieste)
     let lastH = w.clientHeight;
     const ro = new ResizeObserver(() => {
-      const h = w.clientHeight, grew = h > lastH, shrank = h < lastH; lastH = h;
+      const h = w.clientHeight, shrank = h < lastH; lastH = h;
       if (!h) return;
-      // počas úpravy drží riadok len pri zatvorení klávesnice (nie keď ju otvorenie skryje panely)
-      if (tblHold && (!tblHold.live || (grew && !document.body.classList.contains('kb'))) && applyHold()) return;
-      if (tblStick) w.scrollTop = w.scrollHeight;
-      trimSpace();
+      // počas úpravy riadok ostane na mieste pri každej zmene výšky (klávesnica sa otvorí, zmení, zavrie)
+      // a tabuľka sa neposúva na koniec; keď by pole bolo pod klávesnicou, posunie sa len o toľko, aby bolo vidieť
       if (tblHold && tblHold.live && editing) {
+        applyHold();
         if (shrank) editVisible(editing.inp);
         holdRow(editing.sh.id, true);
+        return;
       }
+      if (tblHold && !tblHold.live && applyHold()) return;
+      if (tblStick) w.scrollTop = w.scrollHeight;
+      trimSpace();
     });
     ro.observe(w); ro.observe(w.querySelector('table'));
   }
@@ -2878,6 +2881,8 @@
       if (ed && small) kbOn = true; else if (!small) kbOn = false;
       if (!kbOn && !ed) { baseW = window.innerWidth; baseH = window.innerHeight; }
       const kb = kbOn;
+      // klávesnica sa práve zavrela: riadok po potvrdení drží ešte chvíľu (posledné zmeny výšky)
+      if (!kb && document.body.classList.contains('kb') && tblHold && !tblHold.live) tblHold.until = Math.max(tblHold.until, performance.now() + 600);
       document.body.classList.toggle('kb', kb);
       if (ae && ae.closest && ae.closest('#tentry')) scrollTableEnd();
       if (kb) return;

@@ -464,6 +464,27 @@ with sync_playwright() as p:
     check('jedno ťuknutie na inú hodnotu úpravu o chvíľu ukončí', a1 == 1 and page.locator('#tbody input.cell').count() == 0, a1)
     page.click('#tDUndo'); page.wait_for_timeout(150)
     check('zmena pri presune úpravy sa dá vrátiť', abs(legD(1) - d10) < 1e-9, (legD(1), d10))
+    # úprava ďalšieho stĺpca v poslednom riadku pri otvorenej klávesnici: riadok ostane (aj keď klávesnica pri prepnutí poskočí)
+    page.wait_for_timeout(1000)
+    cdpB = ctx.new_cdp_session(page)
+    def kbB(h, w=300):
+        cdpB.send('Emulation.setDeviceMetricsOverride', {'width': 412, 'height': h, 'deviceScaleFactor': 2.5, 'mobile': True, 'screenWidth': 412, 'screenHeight': 860})
+        page.wait_for_timeout(60); page.evaluate('WTapp.orient()'); page.wait_for_timeout(w)
+    def tapB(x, y):
+        cdpB.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); cdpB.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    def dblB(f):
+        x, y = page.evaluate("f => { const r = [...document.querySelectorAll('#tbody tr')].pop(), b = r.querySelector('td[data-f=' + f + ']').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }", f)
+        page.evaluate('([x, y]) => document.elementFromPoint(x, y)', [x, y]); tapB(x, y); page.wait_for_timeout(120); tapB(x, y); page.wait_for_timeout(250)
+    lastTop = lambda: round(page.evaluate("[...document.querySelectorAll('#tbody tr')].pop().getBoundingClientRect().top"))
+    kbB(420); page.evaluate("document.querySelector('#tblWrap').scrollTop = 1e6"); page.wait_for_timeout(200)
+    dblB('d'); kbB(260); colT = [lastTop()]
+    for f in ['a', 'i', 'd']: dblB(f); kbB(420, 80); kbB(260); colT.append(lastTop())
+    colF = page.evaluate("(() => { const i = document.querySelector('#tbody input.cell'); return i && document.activeElement === i ? i.closest('td').dataset.f : null; })()")
+    page.keyboard.press('Escape'); page.wait_for_timeout(100); kbB(420); colT.append(lastTop())
+    cdpB.send('Emulation.clearDeviceMetricsOverride'); cdpB.detach()
+    page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
+    check('ďalší stĺpec toho istého riadku: riadok ostane nad klávesnicou, neuteká hore', max(colT) - min(colT) <= 6 and colT[0] < 225 and colF == 'd', colT)
+    page.wait_for_timeout(1000); page.evaluate("document.querySelector('#tblWrap').scrollTop = 0"); page.wait_for_timeout(150)
     # premenovanie, otočenie ťahu a pokračovanie sa vrátia aj v náčrte; premenovanie aj tabuľkou
     L0 = page.evaluate("(() => { const L = WTapp.survey.shots.filter(x => x.to)[0]; return [L.from, L.to]; })()")
     names = lambda: page.evaluate("[...new Set(WTapp.survey.shots.flatMap(x => [x.from, x.to]).filter(x => x))].sort()")
