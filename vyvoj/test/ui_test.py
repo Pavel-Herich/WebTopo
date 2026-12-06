@@ -405,6 +405,26 @@ with sync_playwright() as p:
     check('v náčrte späť preskočí zmenu hodnoty a vráti rozvinutie', w1[0] != w0[0] and w2 == [w1[0], 7.77] and w3 == [w0[0], 7.77], (w0, w1, w2, w3))
     page.click('#tabs [data-v=vData]'); page.click('#tDUndo'); w4 = fw()
     check('zmena hodnoty sa vráti len v tabuľke', w4 == [w0[0], w0[1]], w4)
+    # dotyk: dlhé podržanie a dvojité ťuknutie aj počas úpravy inej bunky (úprava sa nesmie zaseknúť)
+    cdpT = ctx.new_cdp_session(page)
+    def tcell(n, f):
+        return page.evaluate("([n, f]) => { const td = document.querySelectorAll('#tbody tr.leg')[n].querySelector('td[data-f=' + f + ']'); td.scrollIntoView({ block: 'center' }); const b = td.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }", [n, f])
+    def tlong(n, f):
+        x, y = tcell(n, f); page.wait_for_timeout(120)
+        cdpT.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); page.wait_for_timeout(750)
+        cdpT.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); page.wait_for_timeout(250)
+    def tdbl(n, f):
+        x, y = tcell(n, f); page.wait_for_timeout(120); page.touchscreen.tap(x, y); page.wait_for_timeout(120); page.touchscreen.tap(x, y); page.wait_for_timeout(250)
+    edc = lambda: page.evaluate("(() => { const i = document.querySelector('#tbody input.cell'); return i && document.activeElement === i ? [document.querySelectorAll('#tbody input.cell').length, [...document.querySelectorAll('#tbody tr.leg')].indexOf(i.closest('tr')), i.closest('td').dataset.f] : null; })()")
+    stepsT = [(tlong, 0, 'd'), (tlong, 1, 'a'), (tdbl, 0, 'i'), (tlong, 1, 'd'), (tdbl, 0, 'a'), (tdbl, 1, 'i')]
+    gotT = []
+    for fn, n, f in stepsT: fn(n, f); gotT.append(edc())
+    page.keyboard.press('Escape'); page.wait_for_timeout(150)
+    for fn, n, f in stepsT[:2]: fn(n, f); gotT.append(edc()); page.keyboard.press('Escape'); page.wait_for_timeout(150)
+    cdpT.detach()
+    check('úprava v tabuľke dotykom sa nezasekne ani počas inej úpravy', gotT == [[1, n, f] for _, n, f in stepsT] + [[1, n, f] for _, n, f in stepsT[:2]] and fw() == w4, gotT)
+    cm = page.evaluate("['#tbody', '#btnMenu', '#tabs', '#enA'].map(s => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; })")
+    check('natívne dlhé podržanie len v textových poliach', cm == [True, True, True, False], cm)
     # premenovanie, otočenie ťahu a pokračovanie sa vrátia aj v náčrte; premenovanie aj tabuľkou
     L0 = page.evaluate("(() => { const L = WTapp.survey.shots.filter(x => x.to)[0]; return [L.from, L.to]; })()")
     names = lambda: page.evaluate("[...new Set(WTapp.survey.shots.flatMap(x => [x.from, x.to]).filter(x => x))].sort()")
@@ -776,9 +796,9 @@ with sync_playwright() as p:
     check('3D: posun dvoma prstami posunie obraz a stred otáčania ostane v strede obrazovky', q5[0] - q4[0] > 20 and q4[1] - q5[1] > 30 and all(abs(x) < 1e-6 for x in pv), (q4, q5, pv))
     c5 = page.evaluate('WTapp.view3d().ctr.slice()')
     page.mouse.move(cv['x'] + 200, cv['y'] + 300); page.mouse.down(); page.mouse.move(cv['x'] + 250, cv['y'] + 270, steps=5)
-    mk = page.evaluate("(() => { const c = document.querySelector('#cv3D'), r = devicePixelRatio, v = WTapp.view3d(), d = c.getContext('2d').getImageData(Math.round((v.W / 2 + 10) * r), Math.round(v.H / 2 * r), 1, 1).data; return [d[0], d[1], d[2]]; })()")
+    mk = page.evaluate("(() => { const c = document.querySelector('#cv3D'), r = devicePixelRatio, v = WTapp.view3d(), d = c.getContext('2d').getImageData(Math.round(v.W / 2 * r), Math.round(v.H / 2 * r), 1, 1).data; return [d[0], d[1], d[2]]; })()")
     page.mouse.up(); page.wait_for_timeout(100)
-    check('3D: otáča sa okolo stredu obrazovky, stred otáčania je pri tom vidno', page.evaluate('WTapp.view3d().ctr') == c5 and page.evaluate('WTapp.view3d().pitch') < 90 and min(mk) > 150, mk)
+    check('3D: otáča sa okolo stredu obrazovky, stred otáčania je pri tom zlatá bodka', page.evaluate('WTapp.view3d().ctr') == c5 and page.evaluate('WTapp.view3d().pitch') < 90 and mk[0] > 200 and 140 < mk[1] < 210 and mk[2] < 90, mk)
     sc6 = page.evaluate('WTapp.view3d().scale')
     page.touchscreen.tap(cv['x'] + 40, cv['y'] + 640); page.wait_for_timeout(120); page.touchscreen.tap(cv['x'] + 40, cv['y'] + 640); page.wait_for_timeout(500)
     e6 = page.evaluate("[WTapp.view3d().scale, WTapp.view3d().ctr.slice()]")
