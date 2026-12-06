@@ -35,7 +35,8 @@ body.kb #app{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}
 main{flex:1;position:relative;min-height:0}
 .view{position:absolute;inset:0;display:none}
 .view.active{display:block}
-#tblWrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
+#tblWrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;overflow-anchor:none}
+#tblSpace{height:0}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{position:sticky;top:0;z-index:1;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;text-align:right;padding:7px 6px;border-bottom:1px solid var(--line)}
 th.st{text-align:left}
@@ -239,6 +240,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Azimut</th><th>Sklon</th><th>Dĺžka</th><th></th></tr></thead><tbody id="tbody"></tbody>
         <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Sklon"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="enter" aria-label="Dĺžka"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
         <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer ručne tlačidlom + riadok.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
+        <div id="tblSpace"></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>

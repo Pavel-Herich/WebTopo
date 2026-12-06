@@ -425,6 +425,28 @@ with sync_playwright() as p:
     check('úprava v tabuľke dotykom sa nezasekne ani počas inej úpravy', gotT == [[1, n, f] for _, n, f in stepsT] + [[1, n, f] for _, n, f in stepsT[:2]] and fw() == w4, gotT)
     cm = page.evaluate("['#tbody', '#btnMenu', '#tabs', '#enA'].map(s => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; })")
     check('natívne dlhé podržanie len v textových poliach', cm == [True, True, True, False], cm)
+    # po potvrdení hodnoty a zatvorení klávesnice tabuľka stojí (riadok na konci aj v strede ostane na mieste)
+    cdpK = ctx.new_cdp_session(page)
+    def kbd(h):
+        cdpK.send('Emulation.setDeviceMetricsOverride', {'width': 412, 'height': h, 'deviceScaleFactor': 2.5, 'mobile': True, 'screenWidth': 412, 'screenHeight': 860})
+        page.wait_for_timeout(60); page.evaluate('WTapp.orient()'); page.wait_for_timeout(250)
+    rtop = lambda i: page.evaluate("i => Math.round(document.querySelectorAll('#tbody tr')[i].getBoundingClientRect().top)", i)
+    holdT = []; page.wait_for_timeout(1000); kbd(420)   # nízka obrazovka: tabuľka sa nezmestí (zámery sú skryté)
+    for where in ['end', 'mid']:
+        nl = page.evaluate("document.querySelectorAll('#tbody tr').length"); i = nl - 1 if where == 'end' else nl // 2
+        page.evaluate("([i, e]) => { const w = document.querySelector('#tblWrap'), r = document.querySelectorAll('#tbody tr')[i]; if (e) w.scrollTop = 1e6; else w.scrollTop += r.getBoundingClientRect().top - w.getBoundingClientRect().top - 60; }", [i, where == 'end']); page.wait_for_timeout(200)
+        x, y = page.evaluate("i => { const b = document.querySelectorAll('#tbody tr')[i].querySelector('td[data-f=i]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }", i)
+        page.touchscreen.tap(x, y); page.wait_for_timeout(120); page.touchscreen.tap(x, y); page.wait_for_timeout(350)
+        kbd(260); y1 = rtop(i)
+        page.keyboard.press('Enter'); page.wait_for_timeout(80)
+        kbd(420); y2 = rtop(i)
+        holdT.append([where, y1, y2, page.evaluate("document.querySelector('#tblSpace').offsetHeight")])
+        page.wait_for_timeout(1000)
+    cdpK.send('Emulation.clearDeviceMetricsOverride'); cdpK.detach()
+    page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
+    check('po potvrdení hodnoty a zatvorení klávesnice tabuľka stojí (koniec aj stred)', all(abs(a[1] - a[2]) <= 1 and a[1] < 225 for a in holdT) and holdT[0][3] > 50, holdT)
+    page.evaluate("document.querySelector('#tblWrap').scrollTop = 0"); page.wait_for_timeout(150)
+    check('medzera pod koncom tabuľky zmizne pri posune hore', page.evaluate("document.querySelector('#tblSpace').offsetHeight") == 0)
     # premenovanie, otočenie ťahu a pokračovanie sa vrátia aj v náčrte; premenovanie aj tabuľkou
     L0 = page.evaluate("(() => { const L = WTapp.survey.shots.filter(x => x.to)[0]; return [L.from, L.to]; })()")
     names = lambda: page.evaluate("[...new Set(WTapp.survey.shots.flatMap(x => [x.from, x.to]).filter(x => x))].sort()")

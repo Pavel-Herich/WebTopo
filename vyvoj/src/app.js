@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.47';
+  const APP_VERSION = '1.48';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1041,6 +1041,7 @@
     document.body.dataset.font = S.font;
     renderEntry();
     syncUndo();
+    if (tblHold) applyHold();
   }
   function renderEntry() {
     $('#enFrom').textContent = sv.cur;
@@ -1053,8 +1054,31 @@
   }
   // zobraziť koniec tabuľky (nový riadok); pri ručnom zápise aj po otvorení / zatvorení klávesnice
   let tblStick = true;   // bol vidieť koniec tabuľky → ostane vidieť aj po zmene výšky
+  // upravovaný riadok ostane na mieste: počas úpravy aj chvíľu po potvrdení (klávesnica sa zatvára),
+  // chýbajúce miesto pod koncom tabuľky doplní medzera, ktorá zmizne pri posune hore
+  let tblHold = null;
+  function tblRowOff(id) {
+    const r = id && document.querySelector('#tbody tr[data-id="' + CSS.escape(id) + '"]');
+    return r ? r.getBoundingClientRect().top - $('#tblWrap').getBoundingClientRect().top : null;
+  }
+  function holdRow(id, live) {
+    const off = tblRowOff(id);
+    tblHold = off == null ? null : { id, off, live, until: live ? 0 : performance.now() + 900 };
+    if (tblHold && !live) { const loop = () => { if (tblHold && !tblHold.live && applyHold()) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  }
+  function applyHold() {
+    const h = tblHold, w = $('#tblWrap'); if (!h || !w.clientHeight) return false;
+    if (!h.live && performance.now() > h.until) { tblHold = null; return false; }
+    const off = tblRowOff(h.id); if (off == null) { tblHold = null; return false; }
+    if (Math.abs(off - h.off) < 0.5) return true;
+    const sp = $('#tblSpace'), want = Math.max(0, w.scrollTop + off - h.off), max = w.scrollHeight - w.clientHeight;
+    if (want > max) sp.style.height = (sp.offsetHeight + Math.ceil(want - max)) + 'px';
+    w.scrollTop = want;
+    return true;
+  }
   function scrollTableEnd() {
     const w = $('#tblWrap');
+    tblHold = null; $('#tblSpace').style.height = '0px';
     tblStick = true; w.scrollTop = w.scrollHeight;
     requestAnimationFrame(() => {
       w.scrollTop = w.scrollHeight;
@@ -1063,10 +1087,38 @@
   }
   function stickTable() {
     const w = $('#tblWrap');
-    w.addEventListener('scroll', () => { if (w.clientHeight) tblStick = w.scrollTop + w.clientHeight >= w.scrollHeight - 6; }, { passive: true });
+    const sp = $('#tblSpace');
+    // medzera pod koncom sa pri posune hore (a keď už netreba) zmenšuje
+    const trimSpace = () => {
+      if (tblHold && !tblHold.live && performance.now() > tblHold.until) tblHold = null;
+      if (tblHold || !sp.offsetHeight) return;
+      const extra = w.scrollTop > 0 ? Math.max(0, w.scrollTop + w.clientHeight - sp.offsetTop) : 0;   // koľko voľného miesta je ešte vidieť
+      if (extra < sp.offsetHeight) sp.style.height = Math.floor(extra) + 'px';
+    };
+    w.addEventListener('scroll', () => {
+      if (!w.clientHeight) return;
+      if (tblHold && tblHold.live && editing) holdRow(editing.sh.id, true);   // počas úpravy: Chrome ukáže pole, posun prstom
+      else trimSpace();
+      tblStick = w.scrollTop + w.clientHeight >= w.scrollHeight - 6;
+    }, { passive: true });
+    // posun prstom ukončí podržanie riadku po potvrdení
+    for (const k of ['pointerdown', 'wheel']) w.addEventListener(k, () => { if (tblHold && !tblHold.live) tblHold = null; }, { passive: true });
     if (!window.ResizeObserver) return;
     // klávesnica sa otvorí / zavrie, ukáže sa panel, pribudne riadok: ešte pred vykreslením späť na koniec
-    const ro = new ResizeObserver(() => { if (tblStick && w.clientHeight) w.scrollTop = w.scrollHeight; });
+    // (pri úprave bunky: keď sa plocha zväčší alebo po potvrdení, riadok ostane na mieste)
+    let lastH = w.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const h = w.clientHeight, grew = h > lastH, shrank = h < lastH; lastH = h;
+      if (!h) return;
+      // počas úpravy drží riadok len pri zatvorení klávesnice (nie keď ju otvorenie skryje panely)
+      if (tblHold && (!tblHold.live || (grew && !document.body.classList.contains('kb'))) && applyHold()) return;
+      if (tblStick) w.scrollTop = w.scrollHeight;
+      trimSpace();
+      if (tblHold && tblHold.live && editing) {
+        if (shrank) try { editing.inp.scrollIntoView({ block: 'nearest' }); } catch (e) { /* */ }
+        holdRow(editing.sh.id, true);
+      }
+    });
     ro.observe(w); ro.observe(w.querySelector('table'));
   }
 
@@ -1105,10 +1157,12 @@
     // odchod z bunky ukončí len jej vlastnú úpravu (odstránená bunka môže dostať blur až pri zameraní novej)
     inp.addEventListener('blur', () => { if (editing && editing.inp === inp) finishEdit(true); });
     inp.focus(); inp.select();
+    holdRow(sh.id, true);
     setTimeout(() => { try { inp.scrollIntoView({ block: 'nearest' }); } catch (x) { /* */ } }, 300);
   }
   function finishEdit(commit) {
     const e = editing; if (!e) return;
+    holdRow(e.sh.id, false);
     editing = null;
     const raw = e.inp.value.trim();
     if (commit && raw !== e.orig) {

@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261206-2127">
+<meta name="build" content="20261206-2159">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -36,7 +36,8 @@ body.kb #app{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}
 main{flex:1;position:relative;min-height:0}
 .view{position:absolute;inset:0;display:none}
 .view.active{display:block}
-#tblWrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
+#tblWrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;overflow-anchor:none}
+#tblSpace{height:0}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{position:sticky;top:0;z-index:1;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;text-align:right;padding:7px 6px;border-bottom:1px solid var(--line)}
 th.st{text-align:left}
@@ -240,6 +241,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         <table><thead><tr><th class="mn"></th><th class="st">Od</th><th class="st">Do</th><th>Azimut</th><th>Sklon</th><th>Dĺžka</th><th></th></tr></thead><tbody id="tbody"></tbody>
         <tbody id="tentry"><tr class="entry"><td class="mn"><button id="enAdd" class="add" aria-label="Pridať zámer">+</button></td><td class="st" id="enFrom" title="Aktuálna stanica"></td><td><input id="enTo" placeholder="–" autocomplete="off" autocapitalize="off" enterkeyhint="next" aria-label="Do"></td><td><input id="enA" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Azimut"></td><td><input id="enI" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Sklon"></td><td><input id="enD" inputmode="decimal" autocomplete="off" enterkeyhint="enter" aria-label="Dĺžka"></td><td class="ex" id="enExt" title="Smer nového ťahu v reze"></td></tr></tbody></table>
         <div id="empty"><p>Zatiaľ žiadne zámery. Pripoj prístroj alebo zapíš zámer ručne tlačidlom + riadok.</p><button class="btn pri" id="emptyDev">Pripojiť prístroj</button></div>
+        <div id="tblSpace"></div>
       </div>
       <div id="mbar" hidden><span id="mCount"></span><button class="btn sm pri" id="mLeg">Ťah z označených</button><button class="btn sm bad" id="mDel">Vymazať</button><button class="btn sm" id="mX" aria-label="Zrušiť označenie">✕</button></div>
     </section>
@@ -2083,7 +2085,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.47';
+  const APP_VERSION = '1.48';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -3122,6 +3124,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     document.body.dataset.font = S.font;
     renderEntry();
     syncUndo();
+    if (tblHold) applyHold();
   }
   function renderEntry() {
     $('#enFrom').textContent = sv.cur;
@@ -3134,8 +3137,31 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
   // zobraziť koniec tabuľky (nový riadok); pri ručnom zápise aj po otvorení / zatvorení klávesnice
   let tblStick = true;   // bol vidieť koniec tabuľky → ostane vidieť aj po zmene výšky
+  // upravovaný riadok ostane na mieste: počas úpravy aj chvíľu po potvrdení (klávesnica sa zatvára),
+  // chýbajúce miesto pod koncom tabuľky doplní medzera, ktorá zmizne pri posune hore
+  let tblHold = null;
+  function tblRowOff(id) {
+    const r = id && document.querySelector('#tbody tr[data-id="' + CSS.escape(id) + '"]');
+    return r ? r.getBoundingClientRect().top - $('#tblWrap').getBoundingClientRect().top : null;
+  }
+  function holdRow(id, live) {
+    const off = tblRowOff(id);
+    tblHold = off == null ? null : { id, off, live, until: live ? 0 : performance.now() + 900 };
+    if (tblHold && !live) { const loop = () => { if (tblHold && !tblHold.live && applyHold()) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  }
+  function applyHold() {
+    const h = tblHold, w = $('#tblWrap'); if (!h || !w.clientHeight) return false;
+    if (!h.live && performance.now() > h.until) { tblHold = null; return false; }
+    const off = tblRowOff(h.id); if (off == null) { tblHold = null; return false; }
+    if (Math.abs(off - h.off) < 0.5) return true;
+    const sp = $('#tblSpace'), want = Math.max(0, w.scrollTop + off - h.off), max = w.scrollHeight - w.clientHeight;
+    if (want > max) sp.style.height = (sp.offsetHeight + Math.ceil(want - max)) + 'px';
+    w.scrollTop = want;
+    return true;
+  }
   function scrollTableEnd() {
     const w = $('#tblWrap');
+    tblHold = null; $('#tblSpace').style.height = '0px';
     tblStick = true; w.scrollTop = w.scrollHeight;
     requestAnimationFrame(() => {
       w.scrollTop = w.scrollHeight;
@@ -3144,10 +3170,38 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
   }
   function stickTable() {
     const w = $('#tblWrap');
-    w.addEventListener('scroll', () => { if (w.clientHeight) tblStick = w.scrollTop + w.clientHeight >= w.scrollHeight - 6; }, { passive: true });
+    const sp = $('#tblSpace');
+    // medzera pod koncom sa pri posune hore (a keď už netreba) zmenšuje
+    const trimSpace = () => {
+      if (tblHold && !tblHold.live && performance.now() > tblHold.until) tblHold = null;
+      if (tblHold || !sp.offsetHeight) return;
+      const extra = w.scrollTop > 0 ? Math.max(0, w.scrollTop + w.clientHeight - sp.offsetTop) : 0;   // koľko voľného miesta je ešte vidieť
+      if (extra < sp.offsetHeight) sp.style.height = Math.floor(extra) + 'px';
+    };
+    w.addEventListener('scroll', () => {
+      if (!w.clientHeight) return;
+      if (tblHold && tblHold.live && editing) holdRow(editing.sh.id, true);   // počas úpravy: Chrome ukáže pole, posun prstom
+      else trimSpace();
+      tblStick = w.scrollTop + w.clientHeight >= w.scrollHeight - 6;
+    }, { passive: true });
+    // posun prstom ukončí podržanie riadku po potvrdení
+    for (const k of ['pointerdown', 'wheel']) w.addEventListener(k, () => { if (tblHold && !tblHold.live) tblHold = null; }, { passive: true });
     if (!window.ResizeObserver) return;
     // klávesnica sa otvorí / zavrie, ukáže sa panel, pribudne riadok: ešte pred vykreslením späť na koniec
-    const ro = new ResizeObserver(() => { if (tblStick && w.clientHeight) w.scrollTop = w.scrollHeight; });
+    // (pri úprave bunky: keď sa plocha zväčší alebo po potvrdení, riadok ostane na mieste)
+    let lastH = w.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const h = w.clientHeight, grew = h > lastH, shrank = h < lastH; lastH = h;
+      if (!h) return;
+      // počas úpravy drží riadok len pri zatvorení klávesnice (nie keď ju otvorenie skryje panely)
+      if (tblHold && (!tblHold.live || (grew && !document.body.classList.contains('kb'))) && applyHold()) return;
+      if (tblStick) w.scrollTop = w.scrollHeight;
+      trimSpace();
+      if (tblHold && tblHold.live && editing) {
+        if (shrank) try { editing.inp.scrollIntoView({ block: 'nearest' }); } catch (e) { /* */ }
+        holdRow(editing.sh.id, true);
+      }
+    });
     ro.observe(w); ro.observe(w.querySelector('table'));
   }
 
@@ -3186,10 +3240,12 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     // odchod z bunky ukončí len jej vlastnú úpravu (odstránená bunka môže dostať blur až pri zameraní novej)
     inp.addEventListener('blur', () => { if (editing && editing.inp === inp) finishEdit(true); });
     inp.focus(); inp.select();
+    holdRow(sh.id, true);
     setTimeout(() => { try { inp.scrollIntoView({ block: 'nearest' }); } catch (x) { /* */ } }, 300);
   }
   function finishEdit(commit) {
     const e = editing; if (!e) return;
+    holdRow(e.sh.id, false);
     editing = null;
     const raw = e.inp.value.trim();
     if (commit && raw !== e.orig) {
