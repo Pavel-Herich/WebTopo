@@ -6,6 +6,7 @@ const WT = require('../src/core.js');
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
+const asyncTests = [], okA = (name, fn) => asyncTests.push([name, fn]);
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, (msg || '') + ` ${a} != ${b} (±${tol})`);
 const u8 = arr => Uint8Array.from(arr.map(x => x & 0xff));
 
@@ -580,4 +581,97 @@ ok('Kalibrácia cez DistoX BLE: notifikácia G+M, pamäť 0x3d / 0x3e', () => {
   assert.strictEqual(WT.xbleReply([0x02, 0, 0, 0]), null);
   assert.deepStrictEqual([WT.XBLE.STATUS, WT.XBLE.CALIB_BIT, WT.XBLE.FW], [0xc044, 0x20, 0xe000]);
 });
-console.log('\n' + n + ' testov prešlo');
+
+// ---- TopoDroid: archív zip (manifest, survey.sql, .tdr) ----
+const zlib = require('zlib');
+function tdrBytes(o) {   // zapisovač .tdr ako DrawingIO (DataOutputStream, verzia 604098)
+  const b = []; const u8 = v => b.push(v & 0xff), i32 = v => { const x = Buffer.alloc(4); x.writeInt32BE(v); b.push(...x); },
+    f32 = v => { const x = Buffer.alloc(4); x.writeFloatBE(v); b.push(...x); }, utf = s => { const x = Buffer.from(s, 'utf8'); b.push(x.length >> 8, x.length & 0xff, ...x); }, ch = c => u8(c.charCodeAt(0));
+  ch('V'); i32(604098); ch('S'); utf(o.name); i32(o.type); utf('user,sand,'); utf('user,wall,'); utf('user,water,');
+  ch('I'); f32(-500); f32(-500); f32(500); f32(500); i32(0); ch('N'); i32(0);
+  for (const l of o.lines || []) {
+    ch('L'); utf(l.th); utf(''); u8(l.closed ? 1 : 0); u8(0); i32(0); i32(-1); i32(1); i32(0); i32(0); utf('');
+    i32(l.pts.length); for (const q of l.pts) { f32(q[0]); f32(q[1]); if (q[2]) { u8(1); for (const c of q[2]) f32(c); } else u8(0); }
+  }
+  for (const a of o.areas || []) {
+    ch('A'); utf(a.th); utf(''); utf(''); i32(1); u8(1); f32(0); i32(1); i32(0); i32(0); utf('');
+    i32(a.pts.length); for (const q of a.pts) { f32(q[0]); f32(q[1]); u8(0); }
+  }
+  for (const q of o.points || []) { ch('P'); f32(q[1]); f32(q[2]); utf(q[0]); utf(''); f32(0); i32(0); i32(1); i32(0); utf(''); utf(''); }
+  ch('T'); f32(0); f32(0); f32(0); i32(0); i32(1); i32(0); utf('popis'); utf('');
+  ch('F'); ch('D'); for (let k = 0; k < 5; k++) f32(0); utf(o.start || ''); utf(''); utf(''); utf('');
+  for (const [nm, x, y] of o.stations || []) { ch('X'); f32(x); f32(y); utf(nm); i32(1); i32(0); i32(-1); }
+  ch('E');
+  return Uint8Array.from(b);
+}
+function javaZip(files) {   // ako java.util.zip: deflate, dátový deskriptor (veľkosti len v centrálnom adresári), UTF-8 názvy
+  const parts = [], cen = []; let off = 0;
+  for (const [name, data] of files) {
+    const nm = Buffer.from(name, 'utf8'), comp = zlib.deflateRawSync(Buffer.from(data)), crc = WT.crc32(Uint8Array.from(data));
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x808, 6); lh.writeUInt16LE(8, 8); lh.writeUInt16LE(nm.length, 26);
+    const dd = Buffer.alloc(16); dd.writeUInt32LE(0x08074b50, 0); dd.writeUInt32LE(crc >>> 0, 4); dd.writeUInt32LE(comp.length, 8); dd.writeUInt32LE(data.length, 12);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x808, 8); ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(crc >>> 0, 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(off, 42);
+    parts.push(lh, nm, comp, dd); cen.push(ch, nm); off += 30 + nm.length + comp.length + 16;
+  }
+  const c = Buffer.concat(cen), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(c.length, 12); e.writeUInt32LE(off, 16);
+  return new Uint8Array(Buffer.concat([...parts, c, e]));
+}
+ok('TopoDroid: riadok survey.sql (úvodzovky ako ESC, chýbajúca čiarka)', () => {
+  const r = WT.tdSqlRow('INSERT into surveys values( 7, "Jaskyňa \u001bA\u001b, časť", "2026.11.30", "", 4.1000, "", "1", 0, 0, 1, 1764000000 0 );');
+  assert.strictEqual(r.table, 'surveys'); assert.deepStrictEqual(r.v, ['7', 'Jaskyňa "A", časť', '2026.11.30', '', '4.1000', '', '1', '0', '0', '1', '1764000000', '0']);
+});
+const tdSql = [
+  'INSERT into surveys values( 1, "Testovacia", "2026.11.30", "Pavel Herich", 4.1000, "pozn", "1", 0, 0, 1, 1764000000 0 );',
+  'INSERT into plots values( 1, 1, "1p", 1, 0, "1", "", 0.00, 0.00, 1.00, 0.00, 0.00, "", "", 0, 0, 0.50, 0.00, 0.00, 0.00 );',
+  ...[ // id, od, do, d, az, sklon, extend, leg, status, komentár, čas
+    [1, '1', '2', 10.0, 90, 0, 1, 0, 0, 'prvý', 1764500000], [2, '', '', 10.02, 90.4, 0.2, 1, 1, 0, '', 1764500010], [3, '', '', 9.98, 89.6, -0.2, 1, 1, 0, '', 1764500020],
+    [4, '2', '', 2.5, 180, 10, 1, 0, 0, '', 1764500030], [5, '2', '', 3, 0, 0, 1, 0, 1, '', 1764500040], [6, '', '', 7, 45, 5, 1, 0, 0, '', 1764500050],
+    [7, '', '2', 1.5, 270, 20, 1, 0, 0, '', 1764500060], [8, '2', '3', 5, 0, -30, -1, 0, 0, '', 1764500070], [9, '3', '', 1.2, 90, 0, 1, 6, 0, '', 1764500080],
+    [10, '3', '2', 5, 180, 30, 1, 3, 0, '', 1764500090]
+  ].map(v => 'INSERT into shots values( 1, ' + v[0] + ', "' + v[1] + '", "' + v[2] + '", ' + v[3].toFixed(3) + ', ' + v[4].toFixed(2) + ', ' + v[5].toFixed(2) + ', 0.00, 1.00, 1.00, 60.00, ' + v[6] + ', 0, ' + v[7] + ', ' + v[8] + ', "' + v[9] + '", 0, ' + v[10] + ', 0, 0.00, "AA:BB", 0, 0, 0, 0, 0, 0, 0, 0 );'),
+  'INSERT into fixeds values( 1, 1, "1", 19.6012345, 49.0812345, 780.00, 740.50, "", 0, 0, "", 0.0000000, 0.0000000, 0.0, 0, 0, 0.0000, 0.0, 0.0, 1.000000, 1.000000 );'
+].join('\n') + '\n';
+const enc = s => new TextEncoder().encode(s);
+okA('TopoDroid: archív zip – zámery, ťahy z viacerých zámerov, náčrty ukotvené k staniciam', async () => {
+  const Kx = 20;
+  const plan = tdrBytes({ name: 'Testovacia-1p', type: 1, start: '1', stations: [['1', 100, 120], ['2', 300, 120], ['9', 0, 0]],
+    lines: [{ th: 'wall', pts: [[320, 110], [340, 100, [325, 105, 335, 102]], [360, 100]] }, { th: 'user', closed: true, pts: [[90, 110], [110, 110], [110, 130]] }],
+    areas: [{ th: 'water', pts: [[290, 110], [310, 110], [310, 130], [290, 130]] }], points: [['sand', 305, 125], ['label', 300, 100]] });
+  const prof = tdrBytes({ name: 'Testovacia-1s', type: 2, start: '1', stations: [['1', 100, 120], ['2', 300, 120]], lines: [{ th: 'wall', pts: [[300, 100], [320, 100]] }] });
+  const xs = tdrBytes({ name: 'Testovacia-xx0', type: 0, lines: [{ th: 'wall', pts: [[0, 0], [10, 10]] }] });
+  const z = javaZip([['manifest', enc('6.3.63 603063\n60\nTestovacia\n2026.12.06\n')], ['survey.sql', enc(tdSql)], ['Testovacia-1p.tdr', plan], ['Testovacia-1s.tdr', prof], ['Testovacia-xx0.tdr', xs], ['Testovacia-1p.tdr.bck2', plan]]);
+  const files = await WT.unzip(z);
+  assert.deepStrictEqual([...files.keys()].slice(0, 3), ['manifest', 'survey.sql', 'Testovacia-1p.tdr']);
+  const { s, cnt, sum } = await WT.fromTopoDroid(files);
+  assert.strictEqual(s.name, 'Testovacia'); assert.strictEqual(s.date, '2026-11-30'); assert.strictEqual(s.team, 'Pavel Herich'); assert.strictEqual(s.decl, 4.1); assert.strictEqual(s.start, '1');
+  const legs = s.shots.filter(x => x.to), spl = s.shots.filter(x => !x.to);
+  assert.deepStrictEqual(legs.map(x => [x.from, x.to, x.ext]), [['1', '2', 1], ['2', '3', -1]]);
+  assert.strictEqual(legs[0].raw.length, 3); near(legs[0].d, 10, 1e-9); near(legs[0].a, 90, 0.01); assert.strictEqual(legs[0].c, 'prvý'); assert.strictEqual(legs[0].t, 1764500000000);
+  assert.deepStrictEqual(spl.map(x => [x.from, x.d, Math.round(x.a), x.i, !!x.scan]), [['2', 2.5, 180, 10, false], ['2', 1.5, 90, -20, false], ['3', 1.2, 90, 0, true]]);
+  assert.deepStrictEqual(cnt, { deleted: 1, blank: 1, back: 1 });
+  assert.deepStrictEqual(s.fix, { st: '1', cs: 'long-lat', x: 19.6012345, y: 49.0812345, z: 740.5 });
+  assert.deepStrictEqual([sum.plan, sum.elev, sum.other, sum.lines, sum.areas, sum.points], [1, 1, 1, 3, 1, 1]);
+  const g = WT.compute(s), abs = (st, p) => { const o = p === 'plan' ? [g.pos.get(st.anc).x, g.pos.get(st.anc).y] : [g.pos.get(st.anc).ex, g.pos.get(st.anc).z]; return st.pts.map((v, k) => v + o[k & 1]); };
+  const wall = s.sketch.plan.find(x => x.col === 'black'), P2 = g.pos.get('2');
+  assert.strictEqual(wall.anc, '2'); const w = abs(wall, 'plan');
+  near(w[0], P2.x + 20 / Kx, 1e-6); near(w[1], P2.y + 10 / Kx, 1e-6); near(w[w.length - 2], P2.x + 60 / Kx, 1e-6); near(w[w.length - 1], P2.y + 20 / Kx, 1e-6);
+  assert.strictEqual(w.length, 2 * (3 + 5), 'Bézierov úsek rozdelený na 6 častí');
+  const user = s.sketch.plan.find(x => x.col === 'gray'); assert.strictEqual(user.anc, '1'); assert.strictEqual(user.pts.length, 8, 'uzavretá čiara sa vráti na začiatok');
+  assert.strictEqual(s.sketch.plan.find(x => x.col === 'blue').pts.length, 10);
+  const dot = s.sketch.plan.find(x => x.col === 'brown'); assert.strictEqual(dot.pts.length, 2);
+  const pw = s.sketch.elev[0], e = abs(pw, 'elev'); assert.strictEqual(pw.anc, '2'); near(e[0], g.pos.get('2').ex, 1e-6); near(e[1], g.pos.get('2').z + 1, 1e-6);
+});
+okA('TopoDroid: samostatný .tdr do otvoreného merania; bez známych staníc nič', async () => {
+  const s = WT.newSurvey('x'); s.start = '1';
+  s.shots.push({ id: 'a', from: '1', to: '2', d: 10, a: 90, i: 0, ext: 1, t: 0, c: '' });
+  const t = WT.parseTdr(tdrBytes({ name: 'x-1p', type: 1, start: '1', stations: [['2', 300, 120]], lines: [{ th: 'wall', pts: [[300, 120], [320, 120]] }] }));
+  const r = WT.tdrStrokes(t, s, WT.compute(s));
+  assert.deepStrictEqual([r.proj, r.lines, r.matched, r.strokes[0].anc], ['plan', 1, 1, '2']);
+  const t2 = WT.parseTdr(tdrBytes({ name: 'x-1p', type: 1, start: '77', stations: [['77', 100, 120]], lines: [{ th: 'wall', pts: [[0, 0], [1, 1]] }] }));
+  const s2 = WT.newSurvey('y'); s2.shots.push({ id: 'b', from: '5', to: '6', d: 1, a: 0, i: 0, ext: 1, t: 0, c: '' }); s2.start = '5';
+  assert.strictEqual(WT.tdrStrokes(t2, s2, WT.compute(s2)).strokes.length, 1, 'bez spoločných staníc sa ukotví k začiatku merania');
+  assert.throws(() => WT.parseTdr(new Uint8Array([1, 2, 3])), /náčrt TopoDroidu/);
+});
+(async () => { for (const [name, fn] of asyncTests) { await fn(); n++; console.log('ok  ' + name); } console.log('\n' + n + ' testov prešlo'); })()
+  .catch(e => { console.error(e); process.exit(1); });

@@ -1009,6 +1009,242 @@
     for (const proj of ['plan', 'elev']) for (const st of raw[proj]) if (st.abs.length >= 2) s.sketch[proj].push(makeStroke(st.abs, st.col, geo, proj));
     return s;
   }
+  // ============================== Import z TopoDroidu ==============================
+  // Archív (TopoDroid → Export → zip): manifest, survey.sql (riadky INSERT ako DataHelper.dumpToFile) a náčrty
+  // <meranie>-<náčrt>.tdr. Formát .tdr podľa DrawingIO.java: DataOutputStream (big-endian), 20 jednotiek na meter,
+  // počiatočná stanica náčrtu na (100, 120), os y dole; za 'F' ide 'D' (info náčrtu) a 'X' (stanice s polohou).
+  async function inflateRaw(data) {
+    const ds = new DecompressionStream('deflate-raw');
+    return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer());
+  }
+  async function unzip(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let e = u8.length - 22;
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('Súbor nie je zip');
+    const n = dv.getUint16(e + 10, true), out = new Map(), td = new TextDecoder();
+    let p = dv.getUint32(e + 16, true);
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Poškodený zip');
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true),
+        xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      const name = td.decode(u8.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + xl + cl;
+      if (name.endsWith('/')) continue;
+      const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u8.subarray(ds, ds + csize);
+      if (method === 0) out.set(name, data.slice());
+      else if (method === 8) out.set(name, await inflateRaw(data));
+    }
+    return out;
+  }
+  // jeden riadok survey.sql: INSERT into <tabuľka> values( 1, "a", 2.5, ... ); úvodzovky v texte sú ako ESC (0x1b)
+  function tdSqlRow(line) {
+    const m = /^INSERT\s+into\s+(\w+)\s+values\s*\((.*)\)\s*;?\s*$/i.exec(line.trim());
+    if (!m) return null;
+    const s = m[2], v = [];
+    for (let k = 0; k < s.length;) {
+      const c = s[k];
+      if (c === ',' || c === ' ' || c === '\t') { k++; continue; }
+      if (c === '"') { let j = s.indexOf('"', k + 1); if (j < 0) j = s.length; v.push(s.slice(k + 1, j).replace(/\u001b/g, '"')); k = j + 1; continue; }
+      let j = k; while (j < s.length && s[j] !== ',' && s[j] !== ' ') j++;
+      v.push(s.slice(k, j)); k = j;
+    }
+    return { table: m[1].toLowerCase(), v };
+  }
+  function parseTdr(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), td = new TextDecoder();
+    let p = 0, ver = 0;
+    const i32 = () => { const v = dv.getInt32(p); p += 4; return v; }, f32 = () => { const v = dv.getFloat32(p); p += 4; return v; },
+      u8r = () => u8[p++], utf = () => { const n = dv.getUint16(p); p += 2; const s = td.decode(u8.subarray(p, p + n)); p += n; return s; };
+    const r = { ver: 0, name: '', type: -1, lines: [], areas: [], points: [], stations: new Map(), start: '', skipped: 0 };
+    // čiara/plocha: body s prípadnými riadiacimi bodmi Béziera (z predošlého bodu) → lomená čiara
+    const path = n => {
+      const out = [];
+      for (let k = 0; k < n; k++) {
+        const x = f32(), y = f32(), cp = u8r();
+        if (cp === 1) {
+          const x1 = f32(), y1 = f32(), x2 = f32(), y2 = f32();
+          if (out.length) {
+            const x0 = out[out.length - 2], y0 = out[out.length - 1];
+            for (let j = 1; j < 6; j++) {
+              const t = j / 6, a = (1 - t) ** 3, b = 3 * t * (1 - t) ** 2, c = 3 * t * t * (1 - t), d = t ** 3;
+              out.push(a * x0 + b * x1 + c * x2 + d * x, a * y0 + b * y1 + c * y2 + d * y);
+            }
+          }
+        }
+        out.push(x, y);
+      }
+      return out;
+    };
+    try {
+      for (let done = false; !done && p < u8.length;) {
+        const w = String.fromCharCode(u8r());
+        switch (w) {
+          case 'V': ver = r.ver = i32(); break;
+          case 'I': p += 16; if (i32() === 1) p += 16; break;
+          case 'S': r.name = utf(); r.type = i32(); if (r.type === 8) i32(); utf(); utf(); utf(); break;
+          case 'N': i32(); break;
+          case 'P': {
+            const x = f32(), y = f32(), th = utf(); if (ver >= 401147) utf();
+            f32(); i32(); if (ver >= 401090) i32(); if (ver >= 401160) i32(); if (ver >= 303066) utf(); utf();
+            r.points.push({ th, x, y }); break;
+          }
+          case 'L': {
+            const th = utf(); if (ver >= 401147) utf();
+            const closed = u8r() === 1; u8r(); i32();
+            if (ver >= 602055) i32(); if (ver >= 401090) i32(); if (ver >= 401160) i32(); if (ver >= 604088) i32(); utf();
+            const pts = path(i32());
+            if (closed && pts.length > 4) pts.push(pts[0], pts[1]);
+            r.lines.push({ th, pts }); break;
+          }
+          case 'A': {
+            const th = utf(); if (ver >= 401147) utf();
+            utf(); i32(); u8r(); f32();
+            if (ver >= 401090) i32(); if (ver >= 401160) i32(); if (ver >= 604096) i32(); if (ver >= 604098) utf();
+            const pts = path(i32());
+            if (pts.length > 4) pts.push(pts[0], pts[1]);
+            r.areas.push({ th, pts }); break;
+          }
+          case 'T': f32(); f32(); if (ver > 207043) f32(); i32(); if (ver > 401090) i32(); if (ver > 401160) i32(); utf(); utf(); r.skipped++; break;
+          case 'Y': {
+            f32(); f32(); if (ver > 207043) f32(); i32(); if (ver >= 401090) i32(); if (ver >= 401160) i32(); utf(); utf(); i32();
+            if (ver >= 602067) { utf(); if (i32() === 1) p += 12; }
+            r.skipped++; break;
+          }
+          case 'Z': f32(); f32(); if (ver > 207043) f32(); i32(); if (ver >= 401090) i32(); if (ver > 401160) i32(); utf(); utf(); i32(); r.skipped++; break;
+          case 'J': i32(); f32(); f32(); if (ver >= 401090) i32(); if (ver >= 401160) i32(); break;
+          case 'U': f32(); f32(); i32(); if (ver >= 401090) i32(); if (ver >= 401160) i32(); utf(); break;
+          case 'X': {
+            const x = f32(), y = f32(), nm = utf(); if (ver >= 401090) i32(); if (ver >= 401160) i32();
+            if (ver >= 207038 && i32() !== -1) p += 8;
+            if (nm && !r.stations.has(nm)) r.stations.set(nm, [x, y]); break;
+          }
+          case 'D': p += 20; r.start = utf(); utf(); utf(); utf(); break;
+          case 'F': break;
+          default: done = true;
+        }
+      }
+    } catch (e) { if (!r.name) throw new Error('Súbor nie je náčrt TopoDroidu (.tdr)'); }
+    if (!r.ver) throw new Error('Súbor nie je náčrt TopoDroidu (.tdr)');
+    return r;
+  }
+  // symboly TopoDroidu → farby pera (body ako bodky, plochy ako obrys); null = vynechať
+  const TD_BLUE = /water|ice|snow|sump|spring|sink|drip|flow/, TD_BROWN = /sand|pebble|debris|block|clay|gravel|guano|mud|sediment|rock|soil|root|vegetable/;
+  function tdrColor(kind, th) {
+    th = String(th || '').toLowerCase();
+    if (/^(label|station|photo|audio|remark|user)$/.test(th) && kind === 'P') return null;
+    if (TD_BLUE.test(th)) return 'blue';
+    if (kind === 'L') {
+      if (/^wall/.test(th)) return 'black';
+      if (/border|slope|pit|chimney|step|overhang|contour|meander|ceiling|floor|gradient/.test(th)) return 'brown';
+      return 'gray';
+    }
+    if (TD_BROWN.test(th)) return 'brown';
+    if (kind === 'P' && /continuation|danger|dig|air|entrance|draught/.test(th)) return 'red';
+    if (kind === 'P') return 'green';   // kvaple a iné výplne
+    return 'brown';
+  }
+  // čiary z .tdr do pôdorysu/rezu merania: každá sa ukotví k najbližšej stanici náčrtu, ktorú meranie pozná
+  // (ako v TopoDroide), bez staníc k počiatočnej stanici náčrtu na (100, 120)
+  function tdrStrokes(t, s, geo) {
+    const proj = t.type === 1 ? 'plan' : t.type === 2 ? 'elev' : null;
+    const res = { proj, strokes: [], lines: 0, areas: 0, points: 0, skipped: t.skipped, matched: 0 };
+    if (!proj) return res;
+    const K = 20, st = [];
+    for (const [name, xy] of t.stations) if (geo.pos.has(name)) st.push([name, xy[0], xy[1]]);
+    res.matched = st.length;
+    if (!st.length) {
+      const s0 = [t.start, s.start].find(n => n && geo.pos.has(n));
+      if (!s0) return res;
+      st.push([s0, 100, 120]);
+    }
+    const add = (sc, col, kind) => {
+      if (!col || sc.length < 2) return false;
+      let bx = 0, by = 0; const n = sc.length / 2;
+      for (let k = 0; k < sc.length; k += 2) { bx += sc[k]; by += sc[k + 1]; }
+      bx /= n; by /= n;
+      let a = st[0], best = Infinity;
+      for (const q of st) { const d = (q[1] - bx) ** 2 + (q[2] - by) ** 2; if (d < best) { best = d; a = q; } }
+      const o = projXY(geo.pos.get(a[0]), proj);
+      res.strokes.push({ id: uid(), col, anc: a[0], o: [+o[0].toFixed(3), +o[1].toFixed(3)],
+        pts: sc.map((v, k) => +((k & 1 ? a[2] - v : v - a[1]) / K).toFixed(3)) });
+      res[kind]++;
+      return true;
+    };
+    for (const l of t.lines) if (!add(l.pts, tdrColor('L', l.th), 'lines')) res.skipped++;
+    for (const a of t.areas) if (!add(a.pts, tdrColor('A', a.th), 'areas')) res.skipped++;
+    for (const q of t.points) if (!add([q.x, q.y], tdrColor('P', q.th), 'points')) res.skipped++;
+    return res;
+  }
+  async function fromTopoDroid(files) {
+    const td = new TextDecoder();
+    const sql = files.get('survey.sql');
+    if (!sql) throw new Error('V zipe nie je survey.sql – v TopoDroide použi Export → Archív (zip)');
+    const man = files.has('manifest') ? td.decode(files.get('manifest')).split(/\r?\n/) : [];
+    const dbv = parseInt(man[1], 10) || 60;
+    const rows = td.decode(sql).split(/\r?\n/).map(tdSqlRow).filter(Boolean);
+    const sr = rows.find(r => r.table === 'surveys');
+    const s = newSurvey(sr ? sr.v[1] : (man[2] || 'TopoDroid'));
+    if (sr) {
+      let k = 2;
+      const day = sr.v[k++], team = sr.v[k++], decl = dbv > 14 ? +sr.v[k++] : 0, com = sr.v[k++], init = dbv > 22 ? sr.v[k++] : '';
+      s.date = parseDate(day) || s.date; s.team = team || ''; s.decl = isFinite(decl) ? decl : 0; s.comment = com || '';
+      s.tdInit = init;
+    }
+    const t0 = Date.parse(s.date + 'T12:00:00');
+    const shots = rows.filter(r => r.table === 'shots').map(r => r.v).sort((a, b) => +a[1] - +b[1]);
+    const cnt = { deleted: 0, blank: 0, back: 0 };
+    let leg = null;
+    const close = () => { if (leg && leg.raw.length > 1) Object.assign(leg, averageShots(leg.raw.map(x => ({ d: x[0], a: x[1], i: x[2] })))); leg = null; };
+    for (const v of shots) {
+      const from = v[2] || '', to = v[3] || '', d = +v[4], a = +v[5], i = +v[6], ext = +v[11], lt = +v[13], status = +v[14], com = v[15] || '';
+      const t = +v[17] > 0 ? +v[17] * 1000 : (isNaN(t0) ? s.created : t0);
+      if (status !== 0) { cnt.deleted++; continue; }
+      if (!(d >= 0) || !isFinite(a) || !isFinite(i)) continue;
+      if (lt === 1 || (!from && !to && leg && lt === 0 && Math.abs(d - leg.raw[0][0]) < Math.max(0.05, 0.02 * d))) {   // ďalší zámer ťahu
+        if (leg) { leg.raw.push([d, norm360(a), i]); continue; }
+      }
+      if (lt === 3) { cnt.back++; continue; }   // spätný ťah (kontrolný)
+      if (from && to) {
+        close();
+        leg = { id: uid(), from, to, d, a: norm360(a), i, ext: ext === -1 ? -1 : 1, t, c: com, raw: [[d, norm360(a), i]] };
+        s.shots.push(leg); continue;
+      }
+      close();
+      if (from || to) {   // zámer; „obrátený“ (len Do) ide zo stanice Do opačným smerom
+        const sh = { id: uid(), from: from || to, to: '', d, a: norm360(from ? a : a + 180), i: from ? i : -i, ext: ext === -1 ? -1 : 1, t, c: com };
+        if (lt >= 6 && lt <= 9) sh.scan = true;
+        s.shots.push(sh);
+      } else cnt.blank++;
+    }
+    close();
+    for (const sh of s.shots) if (sh.raw && sh.raw.length < 2) delete sh.raw;
+    if (!s.shots.length) throw new Error('V archíve nie sú žiadne zámery');
+    const names = new Set(); for (const sh of s.shots) { names.add(sh.from); if (sh.to) names.add(sh.to); }
+    s.start = s.tdInit && names.has(s.tdInit) ? s.tdInit : s.shots[0].from;
+    delete s.tdInit;
+    const fx = rows.find(r => r.table === 'fixeds' && +r.v[8] === 0 && names.has(r.v[2]));
+    if (fx) {
+      const v = fx.v, cs = String(v[10] || '');
+      if (cs && /5514|jtsk/i.test(cs) && v.length > 13) s.fix = { st: v[2], cs: 'EPSG:5514', x: +v[11], y: +v[12], z: +v[13] };
+      else s.fix = { st: v[2], cs: 'long-lat', x: +(+v[3]).toFixed(7), y: +(+v[4]).toFixed(7), z: +(+v[6] || +v[5]).toFixed(1) };
+    }
+    const legs = s.shots.filter(x => x.to);
+    if (legs.length) { s.cur = legs[legs.length - 1].to; s.ext = legs[legs.length - 1].ext; } else s.cur = s.shots[s.shots.length - 1].from;
+    s.next = suggestNext(s, s.cur);
+    fixStart(s);
+    // náčrty: pôdorys a rozvinutý rez (rezy a premietnutý rez sa vynechajú)
+    const geo = compute(s), sum = { plan: 0, elev: 0, lines: 0, points: 0, areas: 0, skipped: 0, other: 0 };
+    for (const [name, data] of files) {
+      if (!/\.tdr$/i.test(name)) continue;
+      let t; try { t = parseTdr(data); } catch (e) { sum.other++; continue; }
+      const r = tdrStrokes(t, s, geo);
+      if (!r.proj) { sum.other++; continue; }
+      s.sketch[r.proj].push(...r.strokes);
+      sum[r.proj]++; sum.lines += r.lines; sum.points += r.points; sum.areas += r.areas; sum.skipped += r.skipped;
+    }
+    return { s, cnt, sum };
+  }
   function fromJSON(text) {
     const o = JSON.parse(text);
     if (!o || !Array.isArray(o.shots)) throw new Error('Súbor nie je záloha WebTopo');
@@ -1350,7 +1586,7 @@
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
     compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, crc32, zip, Simulator,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };

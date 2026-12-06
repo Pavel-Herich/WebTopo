@@ -112,6 +112,10 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
   - `_pockettopo.txt`: rovnaký formát ako „Export Therion“ z PocketTopo, takže xtherion → Import PocketTopo funguje ako doteraz.
   - `.webtopo.json`: úplná záloha.
 - **Import:** PocketTopo `.txt` (Therion export, aj s náčrtom) a záloha `.json`. Binárny `.top` zatiaľ nie.
+- **Import z TopoDroidu:**
+  - archív `.zip` (TopoDroid → Export → Archív): nové meranie s údajmi zo `survey.sql` (dátum, tím, deklinácia, fix) a náčrtmi pôdorysu a rozvinutého rezu z `.tdr`. Ťah sa spojí z hlavného a ďalších zámerov (priemer, zámery ostanú v ťahu); zmazané, kontrolné, nepriradené a spätné zámery a rezy sa vynechajú.
+  - samostatný náčrt `.tdr` (aj záloha `.tdr.bck`) do otvoreného merania s rovnakými stanicami; krok späť ho odstráni.
+  - každá čiara sa ukotví k najbližšej stanici z náčrtu TopoDroidu (20 jednotiek = 1 m), takže sedí aj pri inom výpočte rozvinutia. Steny čierne, svahy a hrany hnedé, voda modrá, ostatné čiary sivé; značky (piesok, štrk, kvaple…) ako farebné bodky, popisy a fotky sa vynechajú.
 
 Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-topo/Demo.txt`) sa vyexportoval balík a Therion 6 ho skompiloval. Skreslenie scrapov bolo 0,00 % priemer a 0,01 % maximum v pôdoryse aj v reze, takže polohy staníc v .th2 sedia s výpočtom Therionu. Stanice sedia s polohami z PocketTopo do 5 cm (rozdiel spôsobuje zaokrúhlenie dát v .txt).
 
@@ -120,8 +124,8 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/core.js`: protokoly, merania, geometria, exporty a importy (bez UI, testovateľné v Node).
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
-- `test/core.test.js` (`node test/core.test.js`): 43 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 194 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/core.test.js` (`node test/core.test.js`): 46 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
+- `test/ui_test.py`: 196 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

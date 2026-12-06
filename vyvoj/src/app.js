@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.36';
+  const APP_VERSION = '1.37';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1943,11 +1943,14 @@
   }
   function importFile() {
     const inp = document.createElement('input');
-    inp.type = 'file'; inp.accept = '.json,.txt,.top,application/json,text/plain';
+    inp.type = 'file'; inp.accept = '.json,.txt,.top,.zip,.tdr,application/json,text/plain,application/zip,application/octet-stream';
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       try {
         if (/\.top$/i.test(f.name)) throw new Error('Binárny .top zatiaľ neviem – v PocketTopo použi Export → Therion (.txt)');
+        const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+        if (head[0] === 0x50 && head[1] === 0x4b) { await importTopoDroidZip(f); return; }
+        if (/\.tdr(\.bck\d*)?$/i.test(f.name) || head[0] === 0x56) { importTdr(new Uint8Array(await f.arrayBuffer())); return; }
         const text = await f.text();
         const s = text.trim()[0] === '{' ? WT.fromJSON(text) : WT.fromPocketTopo(text, f.name.replace(/\.[^.]+$/, ''));
         if (!s.shots.length) throw new Error('V súbore som nenašiel žiadne zámery');
@@ -1958,6 +1961,35 @@
       } catch (e) { toast('Import zlyhal: ' + e.message, 'bad'); }
     };
     inp.click();
+  }
+
+  // TopoDroid → Export → Archív (zip): údaje, pôdorys a rozvinutý rez ako nové meranie
+  async function importTopoDroidZip(f) {
+    const files = await WT.unzip(await f.arrayBuffer());
+    if (!files.has('survey.sql')) throw new Error('Zip nie je archív z TopoDroidu (chýba survey.sql)');
+    const { s, cnt, sum } = await WT.fromTopoDroid(files);
+    await openSurvey(s, true);
+    closeAll();
+    const st = WT.stats(s), skip = [];
+    if (cnt.deleted) skip.push(cnt.deleted + ' zmazané/kontrolné'); if (cnt.blank) skip.push(cnt.blank + ' nepriradené'); if (cnt.back) skip.push(cnt.back + ' spätné');
+    if (sum.other) skip.push(sum.other + ' rezy');
+    toast('TopoDroid: ' + st.legs + ' ťahov, ' + (s.shots.length - st.legs) + ' zámerov, náčrt ' + (sum.lines + sum.areas) + ' čiar a ' + sum.points + ' značiek' +
+      (skip.length ? ' · vynechané: ' + skip.join(', ') : ''), 'ok');
+  }
+  // samostatný náčrt .tdr do otvoreného merania: čiary sa ukotvia k staniciam s rovnakým názvom
+  function importTdr(bytes) {
+    if (!sv) throw new Error('Najprv otvor meranie');
+    const t = WT.parseTdr(bytes), r = WT.tdrStrokes(t, sv, WT.compute(sv));
+    if (!r.proj) throw new Error('Náčrt je rez – načítať sa dá pôdorys a rozvinutý rez');
+    if (!r.strokes.length) throw new Error(t.stations.size ? 'Stanice náčrtu (' + [...t.stations.keys()].slice(0, 4).join(', ') + '…) nie sú v otvorenom meraní – načítaj celý archív zip z TopoDroidu' : 'V náčrte nie je nič na načítanie');
+    const v = r.proj === 'plan' ? planView : elevView;
+    v.pushUndo(sv.sketch[r.proj].slice());
+    const sc = sv.act && sv.act[r.proj];
+    sv.sketch[r.proj] = sv.sketch[r.proj].concat(r.strokes.map(x => (sc ? Object.assign(x, { sc }) : x)));
+    changed(true); closeAll();
+    showView(r.proj === 'plan' ? 'vPlan' : 'vElev'); v.fit && v.fit();
+    toast('Náčrt z TopoDroidu do ' + (r.proj === 'plan' ? 'pôdorysu' : 'rezu') + ': ' + (r.lines + r.areas) + ' čiar, ' + r.points + ' značiek' +
+      (r.matched ? '' : ' (podľa počiatočnej stanice)'), 'ok');
   }
 
   function settingsDialog() {
@@ -1999,7 +2031,7 @@
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Stĺpce: Od, Do, Azimut, Sklon, Dĺžka. Dole: + riadok pridá prázdny riadok na ručný zápis – keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania), + v riadku ho pridá hneď; Meranie otvorí Vlastnosti merania; vpravo krok späť a tam. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. </p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
-      '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt aj zálohu .json.</p>' +
+      '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt, zálohu .json a TopoDroid: archív .zip (Export → Archív) ako nové meranie s pôdorysom a rozvinutým rezom, samostatný náčrt .tdr do otvoreného merania s rovnakými stanicami.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
       '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) bodu napojenia. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
       '<p><b>Spojené merania.</b> Vo Vlastnostiach merania: Bod napojenia (ktorákoľvek stanica merania), Napojené na (meranie → stanica alebo bod modelu v Lochu) a Ďalšie spojenia pre slučky. 3D ukáže spojené merania fialovo a uzáver slučky červeno; polohy sa nevyrovnávajú. Export → Balík spojených meraní dá Therionu všetky merania s equate – ten slučku vyrovná aj s kresbou.</p>' +
@@ -2027,7 +2059,7 @@
       { label: 'Kalibrácia DistoX', onClick: () => { calDialog(); } },
       { label: 'Export', cls: 'pri', onClick: () => { exportDialog(); } },
       { label: 'Zobraz v 3D v Lochu', href: lochUrl(), target: 'loch', onClick: () => { publishLive(); } },
-      { label: 'Import (PocketTopo .txt / .json)', onClick: () => { importFile(); } },
+      { label: 'Import (TopoDroid, PocketTopo, .json)', onClick: () => { importFile(); } },
       { label: 'Nastavenia', onClick: () => { settingsDialog(); } },
       { label: (S.wake ? '☑' : '☐') + ' Nezhasínať obrazovku', onClick: () => { S.wake = !S.wake; saveSettings(); applyWake(); toast(S.wake ? 'Obrazovka ostane zapnutá' : 'Obrazovka môže zhasnúť'); } },
       { label: 'O programe', onClick: () => { helpDialog(); } }

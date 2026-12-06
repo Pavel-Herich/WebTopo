@@ -929,6 +929,48 @@ with sync_playwright() as p:
     th = open(dl.value.path(), encoding='utf-8').read()
     check('jeden .th spojených meraní', dl.value.suggested_filename == 'Bocna_vetva_spojene.th' and th.count('  survey ') == 2 and th.count('equate ') == 2, th[:300])
     page.click('.modal:last-child .sheet .x')
+    # --- import z TopoDroidu: archív .zip (survey.sql + .tdr) a samostatný .tdr ---
+    import struct, zipfile
+    def tdr(name, typ, stations, lines, points=()):
+        b = bytearray(); utf = lambda s: b.extend(struct.pack('>H', len(s.encode())) + s.encode())
+        b += b'V' + struct.pack('>i', 604098) + b'S'; utf(name); b += struct.pack('>i', typ); utf('user,'); utf('user,wall,'); utf('user,')
+        b += b'I' + struct.pack('>4fi', -500, -500, 500, 500, 0) + b'N' + struct.pack('>i', 0)
+        for th, pts in lines:
+            b += b'L'; utf(th); utf(''); b += bytes([0, 0]) + struct.pack('>5i', 0, -1, 1, 0, 0); utf('')
+            b += struct.pack('>i', len(pts))
+            for x, y in pts: b += struct.pack('>2f', x, y) + b'\x00'
+        for th, x, y in points: b += b'P' + struct.pack('>2f', x, y); utf(th); utf(''); b += struct.pack('>f3i', 0, 0, 1, 0); utf(''); utf('')
+        b += b'FD' + struct.pack('>5f', 0, 0, 0, 0, 0); utf(stations[0][0]); utf(''); utf(''); utf('')
+        for nm, x, y in stations: b += b'X' + struct.pack('>2f', x, y); utf(nm); b += struct.pack('>3i', 1, 0, -1)
+        return bytes(b + b'E')
+    sql = ['INSERT into surveys values( 1, "Z TopoDroidu", "2026.11.30", "Pavel Herich", 0.0000, "", "1", 0, 0, 1, 1764000000 0 );']
+    rows = [(1, '1', '2', 10, 90, 0, 0), (2, '', '', 10.02, 90.3, 0.1, 1), (3, '', '', 9.99, 89.8, 0, 1), (4, '2', '', 2, 0, 5, 0), (5, '2', '3', 6, 180, -10, 0), (6, '3', '', 1.5, 90, 0, 0)]
+    sql += ['INSERT into shots values( 1, %d, "%s", "%s", %.3f, %.2f, %.2f, 0.00, 1.00, 1.00, 60.00, 1, 0, %d, 0, "", 0, 0, 0, 0.00, "", 0, 0, 0, 0, 0, 0, 0, 0 );' % (r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in rows]
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
+    zp = f'{OUT}/topodroid_test.zip'
+    with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('manifest', '6.3.63 603063\n60\nZ TopoDroidu\n2026.12.06\n'); z.writestr('survey.sql', '\n'.join(sql) + '\n')
+        z.writestr('Z TopoDroidu-1p.tdr', tdr('Z TopoDroidu-1p', 1, [('1', 100, 120), ('2', 300, 120), ('3', 300, 240)], [('wall', [(90, 100), (300, 100), (320, 240)]), ('wall', [(90, 140), (280, 140), (280, 240)])], [('sand', 200, 120)]))
+        z.writestr('Z TopoDroidu-1s.tdr', tdr('Z TopoDroidu-1s', 2, [('1', 100, 120), ('2', 300, 120)], [('wall', [(100, 100), (300, 100)])]))
+    page.click('#btnMenu')
+    with page.expect_file_chooser() as fc:
+        page.click('.sheet .btn:has-text("Import")')
+    fc.value.set_files(zp)
+    page.wait_for_function("WTapp.survey.name === 'Z TopoDroidu'", timeout=5000)
+    tdi = page.evaluate('(() => { const s = WTapp.survey; return [s.shots.length, s.shots.filter(x => x.to).length, (s.shots[0].raw || []).length, s.sketch.plan.length, s.sketch.elev.length]; })()')
+    check('import TopoDroid .zip: ťah z 3 zámerov, zámery, pôdorys aj rez', tdi == [4, 2, 3, 3, 1] and 'TopoDroid: 2 ťahov' in page.inner_text('#toast'), (tdi, page.inner_text('#toast')))
+    page.click('#tabs [data-v=vPlan]'); page.wait_for_timeout(400)
+    page.screenshot(path=f'{OUT}/26_import_topodroid.png')
+    tp = f'{OUT}/samostatny.tdr'
+    open(tp, 'wb').write(tdr('x-2p', 1, [('3', 300, 240)], [('wall', [(300, 240), (340, 260)])]))
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
+    page.click('#btnMenu')
+    with page.expect_file_chooser() as fc:
+        page.click('.sheet .btn:has-text("Import")')
+    fc.value.set_files(tp); page.wait_for_timeout(300)
+    n2 = page.evaluate('WTapp.survey.sketch.plan.length'); an = page.evaluate('WTapp.survey.sketch.plan.slice(-1)[0].anc')
+    page.click('#vPlan .skU'); page.wait_for_timeout(150)
+    check('samostatný .tdr do otvoreného merania (ukotvený k stanici 3), krok späť ho odstráni', n2 == 4 and an == '3' and page.evaluate('WTapp.survey.sketch.plan.length') == 3, (n2, an, page.evaluate('WTapp.survey.sketch.plan.length')))
     errs = page.evaluate('window.__errors')
     bad = [c for c in console if c.startswith('error') or c.startswith('pageerror')]
     check('bez chýb v konzole', not errs and not bad, (errs, bad[:5]))
