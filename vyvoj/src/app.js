@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.38';
+  const APP_VERSION = '1.39';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -12,6 +12,7 @@
   const UPDN = '<svg class="updn" viewBox="0 0 8 16" aria-label="denivelácia"><path d="M4 2v12M1.5 4.5 4 2l2.5 2.5M1.5 11.5 4 14l2.5-2.5"/></svg>';
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
+    photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
     undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
     redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
@@ -40,23 +41,30 @@
   const saveSettings = () => { try { localStorage.setItem('wt.settings', JSON.stringify(S)); } catch (e) { /* plné */ } };
 
   // ---------------- úložisko (IndexedDB) ----------------
+  // merania v 'surveys', fotky (originál ako Blob) v 'photos' { id, sid, blob, type, t }
   const DB = (() => {
     let dbp = null;
     const open = () => dbp || (dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('webtopo', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('surveys', { keyPath: 'id' });
+      const r = indexedDB.open('webtopo', 2);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains('surveys')) db.createObjectStore('surveys', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
+      };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     }));
-    const tx = async (mode, fn) => {
+    const tx = async (store, mode, fn) => {
       const db = await open();
       return new Promise((res, rej) => {
-        const t = db.transaction('surveys', mode), req = fn(t.objectStore('surveys'));
+        const t = db.transaction(store, mode), req = fn(t.objectStore(store));
         t.oncomplete = () => res(req ? req.result : undefined);
         t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
       });
     };
-    return { put: s => tx('readwrite', st => st.put(s)), get: id => tx('readonly', st => st.get(id)),
-      del: id => tx('readwrite', st => st.delete(id)), all: () => tx('readonly', st => st.getAll()) };
+    return { put: s => tx('surveys', 'readwrite', st => st.put(s)), get: id => tx('surveys', 'readonly', st => st.get(id)),
+      del: id => tx('surveys', 'readwrite', st => st.delete(id)), all: () => tx('surveys', 'readonly', st => st.getAll()),
+      putPhoto: p => tx('photos', 'readwrite', st => st.put(p)), getPhoto: id => tx('photos', 'readonly', st => st.get(id)),
+      delPhoto: id => tx('photos', 'readwrite', st => st.delete(id)) };
   })();
 
   // ---------------- stav ----------------
@@ -1278,6 +1286,7 @@
         }
       }
       c.globalAlpha = 1;
+      this.drawNotes(c, W, H, sc);
       if (sc.many) {
         const list = sv.scraps[this.proj], k = list.findIndex(x => x.id === sc.id);
         c.font = '600 11px system-ui, sans-serif'; c.fillStyle = '#455a64';
@@ -1314,6 +1323,45 @@
       c.stroke();
     }
     pt(e) { const r = this.cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    // ikonka foto+ (fotoaparát s plusom); pod ňou popis
+    noteIcon(c, X, Y, r, hasPh) {
+      c.save(); c.translate(X, Y);
+      c.fillStyle = 'rgba(255,255,255,.92)'; c.strokeStyle = '#1565c0'; c.lineWidth = 1.5;
+      c.beginPath(); if (c.roundRect) c.roundRect(-r, -r, 2 * r, 2 * r, r * 0.35); else c.rect(-r, -r, 2 * r, 2 * r); c.fill(); c.stroke();
+      const k = r / 12; c.scale(k, k); c.translate(-11, -11); c.lineWidth = 1.6 / k; c.lineJoin = 'round'; c.lineCap = 'round';
+      c.strokeStyle = hasPh ? '#1565c0' : '#455a64';
+      c.beginPath(); c.moveTo(14.5, 6.5); c.lineTo(13.2, 6.5); c.lineTo(11.8, 4.5); c.lineTo(7.2, 4.5); c.lineTo(5.8, 6.5); c.lineTo(4, 6.5);
+      c.quadraticCurveTo(2.5, 6.5, 2.5, 8); c.lineTo(2.5, 17.5); c.quadraticCurveTo(2.5, 19, 4, 19); c.lineTo(17, 19); c.quadraticCurveTo(18.5, 19, 18.5, 17.5); c.lineTo(18.5, 13); c.stroke();
+      c.beginPath(); c.arc(10.5, 12.5, 3.3, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(19, 3); c.lineTo(19, 9.5); c.moveTo(15.75, 6.25); c.lineTo(22.25, 6.25); c.stroke();
+      c.restore();
+    }
+    drawNotes(c, W, H, sc) {
+      if (!sv.notes || !sv.notes.length) return;
+      c.textBaseline = 'top'; c.textAlign = 'center'; c.font = '600 11px system-ui, sans-serif';
+      for (const n of sv.notes) {
+        let X, Y, r = 10;
+        if (n.proj === this.proj) [X, Y] = this.noteXY(n);
+        else if (n.st && geo.pos.has(n.st)) { const q = this.xy(geo.pos.get(n.st)); X = this.sx(q[0]) - 12; Y = this.sy(q[1]) - 12; r = 7; }
+        else continue;
+        if (X < -60 || Y < -40 || X > W + 60 || Y > H + 40) continue;
+        c.globalAlpha = n.proj && sc.many && n.sc && n.sc !== sc.id ? 0.35 : 1;
+        this.noteIcon(c, X, Y, r, n.photos.length > 0);
+        if (n.photos.length > 1) {
+          c.fillStyle = '#1565c0'; c.beginPath(); c.arc(X + r, Y - r, 6.5, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#fff'; c.font = '700 9px system-ui, sans-serif'; c.textBaseline = 'middle'; c.fillText(String(n.photos.length), X + r, Y - r + 0.5);
+          c.textBaseline = 'top'; c.font = '600 11px system-ui, sans-serif';
+        }
+        if (n.proj === this.proj && n.text.trim()) {
+          const lines = n.text.trim().split(/\n/).slice(0, 2).map(x => x.length > 28 ? x.slice(0, 27) + '…' : x);
+          lines.forEach((ln, i) => {
+            c.lineWidth = 3; c.strokeStyle = 'rgba(251,250,245,.92)'; c.strokeText(ln, X, Y + r + 3 + i * 13);
+            c.fillStyle = '#0d47a1'; c.fillText(ln, X, Y + r + 3 + i * 13);
+          });
+        }
+      }
+      c.globalAlpha = 1; c.textAlign = 'left'; c.textBaseline = 'middle';
+    }
     down(e) {
       e.preventDefault();
       this.cv.setPointerCapture(e.pointerId);
@@ -1370,6 +1418,14 @@
       if (this.ptrs.size) return;
       clearTimeout(this.lpT);
       const tap = !cancel && this.tap && !this.tap.moved && !this.blocked && performance.now() - this.tap.t < 350;
+      const note = tap && this.tool !== 'erase' ? this.noteAt(this.tap) : null;
+      if (note) { this.stroke = null; this.tap = null; this.requestRender(); noteDialog(note, false); return; }
+      if (this.tool === 'note' && tap) {   // nástroj foto+: ťuk na bod alebo na miesto
+        const st = this.stationAt(this.tap), q = this.toModel(this.tap.x, this.tap.y);
+        this.tool = this.prevTool || 'pan'; syncTools(); this.tap = null; this.requestRender();
+        if (st) { select({ t: 'st', name: st }); stationNote(st); } else mapNote(this.proj, q);
+        return;
+      }
       let hit = tap && this.tool !== 'erase' ? this.stationAt(this.tap) : null, faded = false;
       if (hit) {
         this.stroke = null;
@@ -1390,7 +1446,16 @@
     // dlhé podržanie na bode: prepne na jeho scrap a otvorí menu bodu
     longPress() {
       if (!this.tap || this.tap.moved || this.ptrs.size !== 1 || this.blocked) return;
-      const hit = this.stationAt(this.tap); if (!hit) return;
+      const hit = this.stationAt(this.tap);
+      if (!hit) {   // plocha: nová poznámka / foto na mieste (natívne podržanie telefónu je vypnuté)
+        if (this.noteAt(this.tap)) return;
+        this.stroke = null; this.blocked = true; vib(30);
+        const q = this.toModel(this.tap.x, this.tap.y);
+        if (this.tool === 'note') { this.tool = this.prevTool || 'pan'; syncTools(); }
+        this.requestRender();
+        mapNote(this.proj, q);
+        return;
+      }
       this.stroke = null; this.blocked = true; vib(30);
       const sw = WT.activateFor(sv, hit, [this.proj]);
       sel = { t: 'st', name: hit };
@@ -1431,6 +1496,17 @@
       });
       if (keep.length !== list.length) { sv.sketch[this.proj] = keep; this.requestRender(); }
     }
+    noteXY(n) { const a = WT.strokeAbs(n, geo, this.proj); return [this.sx(a[0]), this.sy(a[1])]; }
+    noteAt(p) {
+      if (!geo || !sv.notes) return null;
+      let best = null, bd = 20;
+      for (const n of sv.notes) {
+        if (n.proj !== this.proj) continue;
+        const [X, Y] = this.noteXY(n), d = Math.hypot(X - p.x, Y - p.y);
+        if (d < bd) { bd = d; best = n; }
+      }
+      return best;
+    }
     stationAt(p) {
       if (!geo) return null;
       let best = null, bd = 26;
@@ -1447,6 +1523,96 @@
     if (!all) toast('Ťah ' + leg.from + ' – ' + leg.to + ' rozvinutý ' + w);
     else toast('Odtiaľ ' + n + (n === 1 ? ' ťah rozvinutý ' : n < 5 ? ' ťahy rozvinuté ' : ' ťahov rozvinutých ') + w);
   };
+  // ---------------- poznámky a fotky ----------------
+  // k bodu (popis do .th) alebo na miesto v náčrte (do .th2 ako remark a photo); fotka v plnej veľkosti v úložisku appky
+  const phUrls = new Map();
+  async function photoUrl(id) {
+    if (phUrls.has(id)) return phUrls.get(id);
+    const r = await DB.getPhoto(id).catch(() => null);
+    const u = r && r.blob ? URL.createObjectURL(r.blob) : '';
+    if (u) phUrls.set(id, u);
+    return u;
+  }
+  function showPhoto(url) {
+    if (!url) return;
+    const v = document.createElement('div');
+    v.className = 'phview'; v.innerHTML = '<img alt=""><button class="x" aria-label="Zavrieť">✕</button>';
+    v.querySelector('img').src = url;
+    v.onclick = () => v.remove();
+    document.body.append(v);
+  }
+  function pickImages(camera) {
+    return new Promise(res => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*';
+      if (camera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
+      inp.onchange = () => res([...inp.files]);
+      inp.click();
+    });
+  }
+  function stationNote(name) {
+    const n = (sv.notes || []).find(x => x.st === name);
+    noteDialog(n || { id: WT.uid(), st: name, text: '', photos: [] }, !n);
+  }
+  function mapNote(proj, q) {
+    noteDialog(WT.makeNote(q, proj, geo, sv.act && sv.act[proj]), true);
+  }
+  function noteDialog(n, isNew) {
+    const photos = (n.photos || []).map(x => Object.assign({}, x)), added = new Map();
+    const where = n.st ? 'k bodu ' + n.st : 'pri bode ' + (WT.noteStation(n, geo) || '–') + (n.proj === 'plan' ? ' · pôdorys' : ' · rez');
+    const body = '<label>Popis<textarea id="nText" rows="3" placeholder="napr. sintre, pokračovanie, prievan…"></textarea></label>' +
+      '<div class="phs" id="nPh"></div>' +
+      '<div class="grid2"><button class="btn" id="nCam">' + ICON.photo + ' Odfotiť</button><button class="btn" id="nGal">Z galérie</button></div>';
+    const btns = [];
+    if (!isNew) btns.push({ label: 'Vymazať', cls: 'bad', onClick: async () => {
+      if (!(await confirmBox('Vymazať poznámku' + (photos.length ? ' aj s ' + photos.length + (photos.length === 1 ? ' fotkou' : ' fotkami') : '') + '?', 'Vymazať'))) return false;
+      sv.notes = sv.notes.filter(x => x !== n);
+      for (const ph of n.photos || []) DB.delPhoto(ph.id).catch(() => {});
+      changed(true);
+    } });
+    btns.push({ label: 'Zrušiť' }, { label: 'Uložiť', cls: 'pri', onClick: async el => {
+      const text = el.querySelector('#nText').value.replace(/\s+$/, '');
+      for (const ph of photos) if (added.has(ph.id)) await DB.putPhoto({ id: ph.id, sid: sv.id, blob: added.get(ph.id), type: ph.type, t: Date.now() });
+      const gone = (n.photos || []).filter(x => !photos.some(y => y.id === x.id));
+      if (!text.trim() && !photos.length) { if (!isNew) sv.notes = sv.notes.filter(x => x !== n); }
+      else {
+        n.text = text; n.photos = photos; n.t = n.t || Date.now();
+        if (isNew) sv.notes.push(n);
+      }
+      for (const ph of gone) DB.delPhoto(ph.id).catch(() => {});
+      if (photos.length && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      changed(true);
+    } });
+    const m = modal('Poznámka a foto', body, btns, { sub: where });
+    const el = m.el, ta = el.querySelector('#nText');
+    ta.value = n.text || '';
+    const draw = async () => {
+      const box = el.querySelector('#nPh');
+      box.innerHTML = photos.map((ph, i) => '<div class="ph" data-i="' + i + '"><img alt=""><button class="rm" data-rm="' + i + '" aria-label="Odobrať">✕</button></div>').join('');
+      for (const [i, ph] of photos.entries()) {
+        const u = added.has(ph.id) ? (ph.url || (ph.url = URL.createObjectURL(added.get(ph.id)))) : await photoUrl(ph.id);
+        const im = box.querySelector('[data-i="' + i + '"] img'); if (im) im.src = u;
+      }
+    };
+    el.querySelector('#nPh').addEventListener('click', e => {
+      const rm = e.target.closest('[data-rm]');
+      if (rm) { photos.splice(+rm.dataset.rm, 1); draw(); return; }
+      const im = e.target.closest('.ph img'); if (im) showPhoto(im.src);
+    });
+    const add = async camera => {
+      for (const f of await pickImages(camera)) {
+        const id = WT.uid(); added.set(id, f);
+        photos.push({ id, type: f.type || 'image/jpeg' });
+      }
+      draw();
+    };
+    el.querySelector('#nCam').onclick = () => add(true);
+    el.querySelector('#nGal').onclick = () => add(false);
+    draw();
+    if (isNew && !n.st) setTimeout(() => ta.focus(), 50);
+    return m;
+  }
+
   // Menu bodu: ťuknutie na bod v náčrte alebo šípka pri riadku ťahu (rowLeg = ťah z riadku).
   // Menu bodu: ťuknutie na bod v náčrte (proj = pôdorys/rez) alebo šípka pri riadku ťahu (rowLeg).
   // Rozvinutie ‹ › sa riadi smerom polygónu na obrazovke (od predošlého bodu k tomuto), nie zápisom riadku.
@@ -1480,6 +1646,10 @@
     const m = modal(rowLeg ? 'Ťah ' + rowLeg.from + ' → ' + rowLeg.to : 'Bod ' + name, body, [],
       { sub: rowLeg ? 'Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod' : from ? 'z bodu ' + from : (name === sv.start ? 'bod napojenia' : '') });
     m.el.classList.add('compact');
+    const nb = document.createElement('button');
+    nb.className = 'nb' + ((sv.notes || []).some(x => x.st === name) ? ' has' : ''); nb.title = 'Poznámka a foto k bodu'; nb.setAttribute('aria-label', 'Poznámka a foto k bodu'); nb.innerHTML = ICON.photo;
+    nb.onclick = () => { close(m); stationNote(name); };
+    m.el.querySelector('.sh-h .x').before(nb);
     const q = k => m.el.querySelector('[data-a=' + k + ']');
     m.el.querySelector('.sh-b').addEventListener('click', async e => {
       const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return;
@@ -1809,6 +1979,7 @@
       if (a === 'del') {
         const s = list.find(x => x.id === id);
         if (!(await confirmBox('Natrvalo vymazať meranie „' + s.name + '“? (Najprv si urob export.)', 'Vymazať'))) return;
+        for (const n of s.notes || []) for (const ph of n.photos || []) await DB.delPhoto(ph.id).catch(() => {});
         await DB.del(id); liveAll.delete(id);
         if (id === sv.id) {
           const rest = list.filter(x => x.id !== id);
@@ -1915,7 +2086,7 @@
     await loadOthers();
     const cn = connection(), nl = cn.members.length;
     const items = [
-      { id: 'zip', label: 'Balík pre Therion (.zip)', sub: '.th, .th2 + .xvi pre xtherion, PocketTopo .txt, záloha' },
+      { id: 'zip', label: 'Balík pre Therion (.zip)', sub: '.th, .th2 + .xvi pre xtherion, PocketTopo .txt, fotky v _data, záloha (dá sa načítať cez Import)' },
       { id: 'th', label: 'Therion centreline (.th)', sub: 'ťahy, zámery, extend, dátum' },
       { id: 'txt', label: 'PocketTopo export (.txt)', sub: 'rovnaký formát ako „Export Therion“ z PocketTopo' },
       { id: 'json', label: 'Záloha WebTopo (.json)', sub: 'všetko vrátane náčrtu a denníka zámerov' }
@@ -1932,14 +2103,55 @@
     m.el.querySelectorAll('button[data-x]').forEach(bt => bt.onclick = async () => {
       await save(true);
       const x = bt.dataset.x; let name, data, mime = 'text/plain';
-      if (x === 'zip') { name = (b.indexOf(sv.date) >= 0 ? b : b + '_' + sv.date) + '.zip'; data = WT.zip(WT.therionBundle(sv)); mime = 'application/zip'; }
-      else if (x === 'zipL') { const z = WT.linkedBundle(connection()); name = z.name + '.zip'; data = WT.zip(z.files); mime = 'application/zip'; }
+      if (x === 'zip') { name = (b.indexOf(sv.date) >= 0 ? b : b + '_' + sv.date) + '.zip'; data = WT.zip(WT.therionBundle(sv).concat(await photoEntries(sv, ''))); mime = 'application/zip'; }
+      else if (x === 'zipL') {
+        const c = connection(), z = WT.linkedBundle(c), ph = [];
+        for (const [k, mm] of c.members.entries()) ph.push(...await photoEntries(mm.s, z.dirs[k] + '/'));
+        name = z.name + '.zip'; data = WT.zip(z.files.concat(ph)); mime = 'application/zip';
+      }
       else if (x === 'thL') { const z = WT.linkedTherion(connection()); name = z.name + '.th'; data = z.text; }
       else if (x === 'th') { name = b + '.th'; data = WT.toTherion(sv); }
       else if (x === 'txt') { name = b + '_pockettopo.txt'; data = WT.toPocketTopo(sv); }
       else { name = b + '.webtopo.json'; data = JSON.stringify(sv); mime = 'application/json'; }
       if (bt.dataset.m === 'sh') await share(name, data, mime); else download(name, data, mime);
     });
+  }
+  // fotky merania do balíka: _data/<bod>_<poradie>.jpg (ako v .th a .th2)
+  async function photoEntries(s, prefix) {
+    const out = [];
+    for (const [id, path] of WT.photoFiles(s)) {
+      const r = await DB.getPhoto(id).catch(() => null);
+      if (r && r.blob) out.push({ name: prefix + path, data: new Uint8Array(await r.blob.arrayBuffer()) });
+    }
+    return out;
+  }
+  // fotky importovaného merania dostanú nové id (meranie je kópia; zmazanie jedného nezmaže fotky druhého)
+  async function rekeyPhotos(s, getData) {
+    let n = 0, miss = 0;
+    const files = WT.photoFiles(s);
+    for (const note of s.notes || []) {
+      const keep = [];
+      for (const ph of note.photos) {
+        const blob = await getData(ph, files.get(ph.id));
+        if (!blob) { miss++; continue; }
+        const id = WT.uid();
+        await DB.putPhoto({ id, sid: s.id, blob, type: ph.type, t: Date.now() });
+        keep.push({ id, type: ph.type }); n++;
+      }
+      note.photos = keep;
+    }
+    return { n, miss };
+  }
+  // balík pre Therion z WebTopo (záloha .webtopo.json + fotky v _data) – nové meranie aj s fotkami
+  async function importBundle(files) {
+    const jn = [...files.keys()].filter(k => /\.webtopo\.json$/i.test(k)).sort((a, b) => a.split('/').length - b.split('/').length)[0];
+    const dir = jn.slice(0, jn.lastIndexOf('/') + 1);
+    const s = WT.fromJSON(new TextDecoder().decode(files.get(jn)));
+    s.id = WT.uid();
+    const r = await rekeyPhotos(s, async (ph, path) => { const d = path && files.get(dir + path); return d ? new Blob([d], { type: ph.type }) : null; });
+    await openSurvey(s, true);
+    closeAll();
+    toast('Načítané z balíka: ' + WT.stats(s).legs + ' ťahov' + (r.n ? ', ' + r.n + (r.n === 1 ? ' fotka' : r.n < 5 ? ' fotky' : ' fotiek') : '') + (r.miss ? ' · chýba ' + r.miss : ''), 'ok');
   }
   function importFile() {
     const inp = document.createElement('input');
@@ -1949,12 +2161,21 @@
       try {
         if (/\.top$/i.test(f.name)) throw new Error('Binárny .top zatiaľ neviem – v PocketTopo použi Export → Therion (.txt)');
         const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
-        if (head[0] === 0x50 && head[1] === 0x4b) { await importTopoDroidZip(f); return; }
+        if (head[0] === 0x50 && head[1] === 0x4b) {
+          const files = await WT.unzip(await f.arrayBuffer());
+          if (files.has('survey.sql')) await importTopoDroidZip(files);
+          else if ([...files.keys()].some(k => /\.webtopo\.json$/i.test(k))) await importBundle(files);
+          else throw new Error('V zipe nie je meranie (ani archív TopoDroidu, ani balík WebTopo)');
+          return;
+        }
         if (/\.tdr(\.bck\d*)?$/i.test(f.name) || head[0] === 0x56) { importTdr(new Uint8Array(await f.arrayBuffer())); return; }
         const text = await f.text();
         const s = text.trim()[0] === '{' ? WT.fromJSON(text) : WT.fromPocketTopo(text, f.name.replace(/\.[^.]+$/, ''));
         if (!s.shots.length) throw new Error('V súbore som nenašiel žiadne zámery');
-        if (text.trim()[0] === '{') s.id = WT.uid();
+        if (text.trim()[0] === '{') {   // záloha .json: fotky z tohto telefónu sa skopírujú, ak ešte sú
+          s.id = WT.uid();
+          await rekeyPhotos(s, async ph => { const r = await DB.getPhoto(ph.id).catch(() => null); return r && r.blob; });
+        }
         await openSurvey(s, true);
         closeAll();
         toast('Načítané: ' + WT.stats(s).legs + ' ťahov, ' + (s.sketch.plan.length + s.sketch.elev.length) + ' čiar náčrtu', 'ok');
@@ -1964,9 +2185,7 @@
   }
 
   // TopoDroid → Export → Archív (zip): údaje, pôdorys a rozvinutý rez ako nové meranie
-  async function importTopoDroidZip(f) {
-    const files = await WT.unzip(await f.arrayBuffer());
-    if (!files.has('survey.sql')) throw new Error('Zip nie je archív z TopoDroidu (chýba survey.sql)');
+  async function importTopoDroidZip(files) {
     const { s, cnt, sum } = await WT.fromTopoDroid(files);
     await openSurvey(s, true);
     closeAll();
@@ -2031,6 +2250,7 @@
       '<p><b>Stanice.</b> Nové meranie začína bodom 1, ďalej 2, 3… Ťukni na číslo stanice v poslednom riadku tabuľky (alebo na bod v náčrte): nastavíš, odkiaľ pokračuješ, a názov ďalšej stanice. Odbočka zo staršej stanice dostane ďalšie voľné číslo; pri názvoch so sériou (1.3) začne novú sériu (2.1).</p>' +
       '<p><b>Tabuľka.</b> Ťuknutie na riadok ho označí (aj v náčrte). Šípka ▸ otvorí menu bodu; jej dlhé podržanie (alebo Označiť v menu) zapne označovanie viacerých riadkov – z 2 a viac zámerov spravíš ťah (upozorní na veľké rozdiely) alebo ich vymažeš. Šípka na konci riadku ťahu otvorí jeho menu: vybraný je bod zo stĺpca Od, na bod Do sa dá prepnúť; Pokračovať, Premenovať a Všetko odtiaľ platia pre vybraný bod. Dvojklik alebo dlhé podržanie na hodnote ju priamo upraví. Stĺpce: Od, Do, Azimut, Sklon, Dĺžka. Dole: + riadok pridá prázdny riadok na ručný zápis – keď má azimut, sklon a dĺžku, pridá sa sám (Ďalej alebo Hotovo na klávesnici, odchod z riadku alebo 2 s bez písania), + v riadku ho pridá hneď; Meranie otvorí Vlastnosti merania; vpravo krok späť a tam. Šípka ›/‹ na jeho konci je smer nového ťahu v reze. </p>' +
       '<p><b>Náčrt.</b> Predvolene posun, + a − priblížia a oddialia, pero kreslí. Ťuknutím na bod otvoríš jeho menu: + Scrap založí od bodu nový scrap nad alebo pod aktívnym (ostatné sa zošednú). Dlhé podržanie bodu iného scrapu ho prepne; prepne ho aj Pokračovať z bodu. Rozvinúť ‹ › sa riadi smerom polygónu na obrazovke. Terčík dá aktívny bod do stredu (priblíženie ostane), tlačidlo vedľa neho ukáže celé.</p>' +
+      '<p><b>Poznámky a foto.</b> Dlhé podržanie na ploche náčrtu alebo tlačidlo foto+ a ťuk pridá na miesto ikonku s popisom a fotkami; ťuk na bod a ikonka v hlavičke menu bodu pridá poznámku k bodu. Fotky sa ukladajú v plnej veľkosti v telefóne. Do Therionu: fotky v _data podľa najbližšieho bodu, popis bodu v .th (station), miesto v .th2 ako remark a photo.</p>' +
       '<p><b>Therion.</b> Export → Balík pre Therion: .th, .th2 s vloženým .xvi podkladom pre xtherion a PocketTopo .txt (xtherion ho importuje ako doteraz). Import vie načítať PocketTopo .txt, zálohu .json a TopoDroid: archív .zip (Export → Archív) ako nové meranie s pôdorysom a rozvinutým rezom, samostatný náčrt .tdr do otvoreného merania s rovnakými stanicami.</p>' +
       '<p><b>Kalibrácia DistoX.</b> Menu → Kalibrácia DistoX: Zapnúť CAL, 56 meraní (14 smerov × displej hore, vpravo, dole, vľavo), Vypočítať (kvalita pod 0,5), Zapísať do DistoX. Pôvodné koeficienty sa uložia a dajú sa vrátiť.</p>' +
       '<p><b>GPS.</b> Pri Novom meraní alebo vo Vlastnostiach merania: Odčítať GPS (WGS 84) bodu napojenia. Loch podľa neho napojí meranie na model, ak nie je napojené na bod.</p>' +
@@ -2281,6 +2501,7 @@
       '<button class="tb col pen ts" id="tPen" title="Pero – ťukni znova pre farbu" style="--c:' + PEN.black + '"><i></i><span>▴</span></button>' +
       '<button class="tb ts" data-tool="pan" title="Posun">' + ICON.hand + '</button>' +
       '<button class="tb ts" data-tool="erase" title="Guma">' + ICON.erase + '</button>' +
+      '<button class="tb ts" data-tool="note" id="tNote" title="Poznámka a foto – ťukni na miesto alebo na bod">' + ICON.photo + '</button>' +
       '<button class="tb tx t3" id="t3Top" title="Pohľad zhora">Pôdorys</button>' +
       '<button class="tb tx tdv" id="tAddRow" title="Nový zámer zapísaný ručne">+ riadok</button>' +
       '<button class="tb tx tdv" id="tSurvey" title="Vlastnosti merania">Meranie</button>' +
@@ -2317,6 +2538,10 @@
       if (b.id === 'tPen') { if (v.tool === 'pen') pal.hidden = !pal.hidden; else v.tool = 'pen'; syncTools(); return; }
       pal.hidden = true;
       if (b.dataset.col) { v.tool = 'pen'; v.col = b.dataset.col; }
+      else if (b.dataset.tool === 'note') {
+        if (v.tool === 'note') v.tool = v.prevTool || 'pan';
+        else { v.prevTool = v.tool; v.tool = 'note'; toast('Ťukni do náčrtu na miesto alebo na bod'); }
+      }
       else if (b.dataset.tool) v.tool = b.dataset.tool;
       else if (b.id === 'tCenter') v.center();
       else if (b.id === 'tFit') v.fit();

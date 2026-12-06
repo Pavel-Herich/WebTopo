@@ -174,7 +174,7 @@
       v: 1, id: uid(), name: name || 'Meranie', created: now, modified: now, date: isoDate(now),
       decl: 0, team: '', comment: '', fix: null, attach: '', links: [], gps: null,
       start: '1', cur: '1', next: '2', ext: 1,
-      shots: [], sketch: { plan: [], elev: [] }, log: [],
+      shots: [], sketch: { plan: [], elev: [] }, notes: [], log: [],
       scraps: { plan: [{ id: 'p1', name: '1', st: null }], elev: [{ id: 'e1', name: '1', st: null }] }, act: { plan: 'p1', elev: 'e1' }
     };
   }
@@ -185,6 +185,8 @@
     out.shots = (s.shots || []).map(x => Object.assign({ id: uid(), from: '', to: '', d: 0, a: 0, i: 0, ext: 1, t: out.created, c: '' }, x));
     out.log = s.log || [];
     out.links = Array.isArray(s.links) ? s.links.filter(l => l && l.st && l.ref) : [];
+    out.notes = (Array.isArray(s.notes) ? s.notes : []).filter(n => n && n.id && (n.st || (n.proj && n.pts)))
+      .map(n => Object.assign({}, n, { text: String(n.text || ''), photos: Array.isArray(n.photos) ? n.photos.filter(x => x && x.id) : [] }));
     if (!out.next) out.next = suggestNext(out, out.cur);
     if (!s.scraps) { out.scraps = null; out.act = null; }
     ensureScraps(out);
@@ -334,6 +336,7 @@
     if (s.fix && s.fix.st === from) s.fix.st = to;
     if (s.gps && s.gps.st === from) s.gps.st = to;
     for (const l of s.links || []) if (l.st === from) l.st = to;
+    for (const x of s.notes || []) { if (x.st === from) x.st = to; if (x.anc === from) x.anc = to; }
     if (s.scraps) for (const p of ['plan', 'elev']) for (const sc of s.scraps[p]) if (sc.st === from) sc.st = to;
     s.modified = Date.now();
     return n;
@@ -644,6 +647,11 @@
       st.anc = s.start; st.o = [+q[0].toFixed(3), +q[1].toFixed(3)];
       st.pts = a.map((v, k) => +(v - st.o[k & 1]).toFixed(3));
     }
+    for (const n of s.notes || []) {
+      if (!n.proj || n.anc !== old || !g.pos.has(s.start)) continue;
+      const a = strokeAbs(n, g0, n.proj), q = projXY(g.pos.get(s.start), n.proj);
+      n.anc = s.start; n.o = [+q[0].toFixed(3), +q[1].toFixed(3)]; n.pts = [+(a[0] - n.o[0]).toFixed(3), +(a[1] - n.o[1]).toFixed(3)];
+    }
     for (const k of ['gps', 'fix']) if (s[k] && s[k].st === old) s[k].st = s.start;
     for (const p of ['plan', 'elev']) for (const sc of (s.scraps && s.scraps[p]) || []) if (sc.st === old) sc.st = s.start;
     return true;
@@ -652,6 +660,57 @@
     let o = st.o || [0, 0];
     if (st.anc && geo.pos.has(st.anc)) o = projXY(geo.pos.get(st.anc), proj);
     return st.pts.map((v, k) => v + o[k & 1]);
+  }
+
+  // ---------- poznámky a fotky ----------
+  // s.notes: { id, st } – k bodu (popis ide do .th ako station), alebo { id, proj, anc, o, pts: [x, y], sc } – miesto
+  // v náčrte, ukotvené k najbližšej stanici ako čiary (do .th2 ako remark a photo); text, photos: [{ id, type }], t.
+  // Samotné fotky sú v úložisku appky (IndexedDB), v exporte v _data/<najbližší bod>_<poradie>.jpg.
+  function makeNote(p, proj, geo, sc) {
+    const st = makeStroke([p[0], p[1]], null, geo, proj, undefined, sc);
+    const n = { id: st.id, proj, anc: st.anc, o: st.o, pts: st.pts, text: '', photos: [], t: Date.now() };
+    if (sc) n.sc = sc;
+    return n;
+  }
+  function nearestStation(geo, proj, q) {
+    let best = null, bd = Infinity;
+    for (const [name, P] of geo.pos) { const r = projXY(P, proj), d = (r[0] - q[0]) ** 2 + (r[1] - q[1]) ** 2; if (d < bd) { bd = d; best = name; } }
+    return best;
+  }
+  const noteStation = (n, geo) => n.st || nearestStation(geo, n.proj, strokeAbs(n, geo, n.proj));
+  const PHOTO_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif' };
+  const fileSafe = n => String(n).replace(/[\\/:*?"<>|\s]+/g, '_');
+  // id fotky → _data/<bod>_<poradie>.<prípona>; poradie pri bode podľa času poznámok
+  function photoFiles(s, geo) {
+    geo = geo || compute(s);
+    const cnt = new Map(), out = new Map();
+    for (const n of (s.notes || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0))) {
+      const st = fileSafe(noteStation(n, geo) || 'foto');
+      for (const ph of n.photos || []) {
+        const k = (cnt.get(st) || 0) + 1; cnt.set(st, k);
+        out.set(ph.id, '_data/' + st + '_' + k + '.' + (PHOTO_EXT[ph.type] || 'jpg'));
+      }
+    }
+    return out;
+  }
+  const thQuote = x => '"' + String(x).replace(/\r?\n+/g, ' ').replace(/"/g, '""').trim() + '"';
+  // popisy bodov do centreline: station <bod> "popis"; fotky bodu ako komentár
+  function stationNoteLines(s, files) {
+    const names = new Set(); for (const sh of s.shots) { names.add(sh.from); if (sh.to) names.add(sh.to); }
+    const by = new Map();
+    for (const n of s.notes || []) {
+      if (!n.st || !names.has(n.st)) continue;
+      const e = by.get(n.st) || { t: [], f: [] };
+      if (n.text.trim()) e.t.push(n.text.trim());
+      for (const ph of n.photos) if (files.has(ph.id)) e.f.push(files.get(ph.id));
+      by.set(n.st, e);
+    }
+    const L = [];
+    for (const [st, e] of by) {
+      if (e.t.length) L.push('  station ' + st + ' ' + thQuote(e.t.join('; ')));
+      for (const f of e.f) L.push('  # foto ' + st + ': ' + f);
+    }
+    return L;
   }
 
   // ============================== Exporty ==============================
@@ -688,7 +747,8 @@
       if (fx.cs) L.push('  cs ' + fx.cs);
       L.push('  fix ' + fx.st + ' ' + fx.x + ' ' + fx.y + ' ' + fx.z, 'endcentreline');
     }
-    for (const g of dateGroups(s)) {
+    const groups = dateGroups(s), stNotes = stationNoteLines(s, photoFiles(s));
+    for (const g of groups) {
       L.push('', 'centreline', '  date ' + g.date.replace(/-/g, '.'));
       for (const p of String(s.team || '').split(/[,;]+/)) if (p.trim()) L.push('  team "' + p.trim().replace(/"/g, '') + '"');
       if (+s.decl) L.push('  declination ' + fmt(+s.decl, 2) + ' degrees');
@@ -702,6 +762,7 @@
         const c = cleanComment(sh.c);
         L.push('  ' + sh.from + ' ' + (sh.to || '-') + ' ' + fmtAz(sh.a) + ' ' + fmt(sh.i, 2) + ' ' + fmt(sh.d, 3) + (c ? '  # ' + c : ''));
       }
+      if (g === groups[groups.length - 1] && stNotes.length) L.push('', ...stNotes);
       L.push('endcentreline');
     }
     return L.join('\n') + '\n';
@@ -787,7 +848,7 @@
   // a vlastné body staníc; podklady sú umiestnené cez koreňovú stanicu, takže sedia na seba.
   function toTh2(s, proj, base) {
     if (/\.xvi$/i.test(base) && arguments.length > 3) base = arguments[3];   // staršie volanie (s, proj, xvi, scrap)
-    const geo = compute(s), k = XVI_K, g = xviGrid(geo, s, proj);
+    const geo = compute(s), k = XVI_K, g = xviGrid(geo, s, proj), files = photoFiles(s, geo);
     const W = g.nx * g.g, H = g.ny * g.g;
     const X = q => fmt(q[0] * k - g.x0, 2), Y = q => fmt(q[1] * k - g.y0, 2);
     const L = ['encoding  utf-8',
@@ -807,6 +868,16 @@
         if (!sts.has(n)) continue;
         const q = projXY(P, proj);
         L.push('  point ' + X(q) + ' ' + Y(q) + ' station -name ' + n);
+      }
+      for (const n of s.notes || []) {
+        if (n.proj !== proj || strokeScrap(s, n, proj) !== scr.id) continue;
+        // ako ikona v appke: foto navrchu, popis pod ním (Therion text zakrýva symboly pod sebou – preto 0,8 m vyššie)
+        const q = strokeAbs(n, geo, proj), txt = n.text.trim(), np = n.photos.length, up = txt ? 0.8 : 0;
+        n.photos.forEach((ph, i) => {
+          const r = [q[0] + (i - (np - 1) / 2) * 0.8, q[1] + up];
+          L.push('  point ' + X(r) + ' ' + Y(r) + ' photo -attr foto "' + (files.get(ph.id) || '') + '"');
+        });
+        if (txt) L.push('  point ' + X(q) + ' ' + Y(q) + ' remark -align b -text ' + thQuote(txt.replace(/\r?\n/g, '<br>')));
       }
       L.push('endscrap');
     }
@@ -961,7 +1032,7 @@
     files.push({ name: root + '.thconfig', text: ['encoding  utf-8', 'source ' + root + '_hlavny.th', '',
       'select ' + root + '_mp@' + root, 'select ' + root + '_me@' + root, '',
       'export map -projection plan -o ' + root + '_podorys.pdf', 'export map -projection extended -o ' + root + '_rez.pdf', 'export model -o ' + root + '.lox', ''].join('\n') });
-    return { name: root, files };
+    return { name: root, files, dirs: names };
   }
 
   // ============================== Importy ==============================
@@ -1592,7 +1663,7 @@
     addMeasurement, detectLeg, deleteShot, reverseShot, toggleExt, setLegExt, splitLeg, makeLeg, renameStation, stats, incoming, setExtend, legSign, screenExt, setScreenExt, autoExt,
     ensureScraps, shotScrap, strokeScrap, scrapStations, addScrap, stationScrap, activateFor, scrapNames, shotsSpread, checkMerge, mergeMeasurements, mergeShots,
     compute, projXY, makeStroke, strokeAbs, LIVE_KEY, toLive, liveBundle, relief, geoidHeight, gpsSeaLevel, gpsFix, gpsToFix, altRefOf, fmtLatLon,
-    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, crc32, zip, Simulator,
+    toTherion, toPocketTopo, toXVI, xviParts, toTh2, toMain, toThconfig, therionBundle, safeName, fromPocketTopo, fromJSON, unzip, tdSqlRow, parseTdr, tdrStrokes, fromTopoDroid, makeNote, noteStation, photoFiles, PHOTO_EXT, crc32, zip, Simulator,
     CAL, calOptimize, calCoeff, calFromCoeff, calApply, calDirection, calRawDir, calSets, calOrder, calCoverage, calPointing, calibrate,
     decodeCalPacket, memReadCmd, memWriteCmd, memReply, fwNonLinear, calSensor, calRaw, calPlan, calTruth
   };

@@ -582,6 +582,34 @@ ok('Kalibrácia cez DistoX BLE: notifikácia G+M, pamäť 0x3d / 0x3e', () => {
   assert.deepStrictEqual([WT.XBLE.STATUS, WT.XBLE.CALIB_BIT, WT.XBLE.FW], [0xc044, 0x20, 0xe000]);
 });
 
+ok('Poznámky a fotky: k bodu do .th, miesto v náčrte do .th2 (remark + photo), mená podľa najbližšieho bodu', () => {
+  const s = WT.newSurvey('n'); s.start = '1';
+  s.shots.push({ id: 'a', from: '1', to: '2', d: 10, a: 90, i: 0, ext: 1, t: 0, c: '' }, { id: 'b', from: '2', to: '3', d: 5, a: 0, i: 0, ext: 1, t: 0, c: '' });
+  const g = WT.compute(s);
+  const m1 = WT.makeNote([9, 1], 'plan', g); m1.text = 'sintre "B"\nprievan'; m1.photos = [{ id: 'f1', type: 'image/jpeg' }, { id: 'f2', type: 'image/png' }]; m1.t = 2;
+  const m2 = WT.makeNote([1, 0.5], 'plan', g); m2.photos = [{ id: 'f3', type: 'image/jpeg' }]; m2.t = 3;
+  s.notes.push(m1, m2, { id: 'n3', st: '2', text: 'pod balvanom', photos: [{ id: 'f4', type: 'image/jpeg' }], t: 1 }, { id: 'n4', st: '9', text: 'neexistuje', photos: [], t: 4 });
+  assert.strictEqual(m1.anc, '2'); assert.deepStrictEqual(m1.pts, [-1, 1]);
+  const f = WT.photoFiles(s);
+  assert.deepStrictEqual([...f.entries()], [['f4', '_data/2_1.jpg'], ['f1', '_data/2_2.jpg'], ['f2', '_data/2_3.png'], ['f3', '_data/1_1.jpg']]);
+  const th = WT.toTherion(s);
+  assert(th.includes('  station 2 "pod balvanom"\n  # foto 2: _data/2_1.jpg\nendcentreline'), th);
+  assert(!th.includes('neexistuje') && !th.includes('sintre'));
+  const th2 = WT.toTh2(s, 'plan', 'n_p'), L = th2.split('\n');
+  const r = L.find(x => x.includes(' remark ')), p1 = L.filter(x => x.includes(' photo '));
+  assert(/ remark -align b -text "sintre ""B""<br>prievan"$/.test(r), r);
+  assert.deepStrictEqual(p1.map(x => x.split(' photo ')[1]), ['-attr foto "_data/2_2.jpg"', '-attr foto "_data/2_3.png"', '-attr foto "_data/1_1.jpg"']);
+  const xy = x => x.trim().split(/\s+/).slice(1, 3).map(Number), R = xy(r), P = p1.map(xy), K = 78.74;
+  // dve fotky nad popisom (0,8 m vyššie, vedľa seba), fotka bez popisu priamo na mieste
+  assert(Math.abs(P[0][1] - R[1] - 0.8 * K) < 0.02 && Math.abs(P[0][0] - R[0] + 0.4 * K) < 0.02 && Math.abs(P[1][0] - R[0] - 0.4 * K) < 0.02, [R, P]);
+  const m2xy = WT.strokeAbs(m2, WT.compute(s), 'plan'), gg = th2.match(/station -name 1$/m);
+  assert(gg && Math.abs(P[2][0] - +L.find(x => x.endsWith('station -name 1')).trim().split(/\s+/)[1] - 1 * K) < 0.02, P[2]);
+  assert(!th2.includes('pod balvanom'), 'popis bodu len v .th');
+  WT.renameStation(s, '2', '2a');
+  assert.deepStrictEqual([m1.anc, s.notes[2].st], ['2a', '2a']);
+  const back = WT.normalizeSurvey(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(back.notes.length, 4); assert.strictEqual(back.notes[0].photos.length, 2);
+});
 // ---- TopoDroid: archív zip (manifest, survey.sql, .tdr) ----
 const zlib = require('zlib');
 function tdrBytes(o) {   // zapisovač .tdr ako DrawingIO (DataOutputStream, verzia 604098)

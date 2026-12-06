@@ -96,6 +96,12 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
 - Každý zámer ide z aktuálnej stanice. **3 zhodné zámery** (±5 cm, ±1,7°) = ťah a aktuálnou stanicou sa stane Do. Štvrtý zhodný zámer ťah len spresní. Tolerancie a počet zámerov (2/3/vypnuté) sú v Nastaveniach.
 - **Denivelácia** (rozdiel najvyššej a najnižšej stanice) je v 3D náhľade, v zozname meraní a v Menu, tam aj s najvyšším a najnižším miestom voči bodu napojenia. Dvojšípka je kreslená čiarou v hrúbke písma, nie znakom ↕ (v Androide by mohol byť ako emoji).
 - Záložky sú ikony: **123** (tabuľka zámerov), Pôdorys, Rozvinutý rez a **3D náhľad**. **Na šírku** ostane horná lišta hore, nástroje náčrtu a záložky idú do zvislých stĺpcov na strane, kde je spodok telefónu. Rozhoduje natočenie telefónu, nie tvar okna, takže pri zatváraní klávesnice panely na bok neodskočia.
+- **Poznámky a foto:**
+  - dlhé podržanie na ploche náčrtu pridá na to miesto ikonku foto+ s popisom a/alebo fotkami (natívne podržanie telefónu je v náčrte vypnuté);
+  - tlačidlo foto+ na paneli (medzi gumou a +): ďalší ťuk na miesto alebo na bod;
+  - ťuk na bod: v hlavičke menu bodu je tá istá ikonka – poznámka a fotky k bodu bez polohy;
+  - fotky sa ukladajú v plnej veľkosti v telefóne (IndexedDB) spolu s meraním; Odfotiť otvorí fotoaparát, Z galérie vyberie hotové;
+  - miesto v náčrte je ukotvené k najbližšej stanici ako čiary, ťuk na ikonku ho otvorí (úprava, ďalšie fotky, vymazanie).
 - **Kreslenie:** hrúbka čiary = pero (tenké 1, stredné 2, hrubé 3) × 0,75 × priblíženie/40 bodov obrazovky, kde priblíženie je v px/m. Čiara hrubne s priblížením až po najväčšie (800 px/m: stredné 30 bodov); pod 24 px/m ostane rovnaká (stredné 0,9 bodu), aby nezmizla. Pero sa nastavuje v Nastaveniach a platí pre čiary nakreslené potom.
 - **3D náhľad:** polygón farebne podľa výšky, bočné zámery sivo, stanice s názvami, aktuálna žltá. Ťahanie otáča, dva prsty približujú a posúvajú, dvojité ťuknutie ukáže celé. Panel nad spodnou lištou ako v náčrte: vľavo Pôdorys a Bokom, vpravo +, −, vycentrovať na aktuálnu stanicu (priblíženie ostane, aj v náčrte) a celé (rovnaké ikony, poradie, miesta a rozostupy ako v náčrte). Mierka vľavo dole ako v náčrte (svetlá na tmavom), smery S, V a hore vpravo hore.
 - Pri spustení sa na sekundu ukáže **WebTopo – A simple cave surveying tool**.
@@ -111,6 +117,7 @@ Pri **Novom meraní** aj vo **Vlastnostiach merania** je tlačidlo **Odčítať 
   - `_hlavny.th` a `.thconfig`: survey so vstupmi a mapami (scrapy cez `break`), stačí spustiť `therion <názov>.thconfig`.
   - `_pockettopo.txt`: rovnaký formát ako „Export Therion“ z PocketTopo, takže xtherion → Import PocketTopo funguje ako doteraz.
   - `.webtopo.json`: úplná záloha.
+- **Poznámky a foto v Therione:** fotky idú do `_data/<najbližší bod>_<poradie>.jpg`. Popis k bodu ide len do .th ako `station 1303 "popis"` (fotky bodu ako komentár `# foto 1303: _data/1303_1.jpg`). Miesto v náčrte ide do .th2 ako `point … remark -align b -text "popis"` a nad ním `point … photo -attr foto "_data/…"` – Therion text kreslí cez symboly pod ním, preto je foto 0,8 m vyššie (overené v Therione 6.2). Balík pre Therion je zároveň záloha s fotkami: Import ho načíta ako nové meranie aj s fotkami.
 - **Import:** PocketTopo `.txt` (Therion export, aj s náčrtom) a záloha `.json`. Binárny `.top` zatiaľ nie.
 - **Import z TopoDroidu:**
   - archív `.zip` (TopoDroid → Export → Archív): nové meranie s údajmi zo `survey.sql` (dátum, tím, deklinácia – nezadaná 1080 ako 0, fix; poznámka `<meranie>.txt` a komentáre staníc do poznámky merania) a náčrtmi pôdorysu a rozvinutého rezu z `.tdr`. Ťah sa spojí z hlavného a ďalších zámerov (priemer, zámery ostanú v ťahu); zmazané, kontrolné, nepriradené a spätné zámery a rezy sa vynechajú.
@@ -124,8 +131,8 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/core.js`: protokoly, merania, geometria, exporty a importy (bez UI, testovateľné v Node).
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
-- `test/core.test.js` (`node test/core.test.js`): 47 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 196 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/core.test.js` (`node test/core.test.js`): 48 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
+- `test/ui_test.py`: 212 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

@@ -120,7 +120,7 @@ body.view3d #tools,body.dataview #tools{display:flex;justify-content:flex-start;
 body.view3d #tools .tb:not(.tx),body.dataview #tools .tb:not(.tx){flex:none;width:38px}
 body.view3d #tools .tx,body.dataview #tools .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.view3d #tZin,body.dataview #tDUndo{margin-left:auto}
-body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 266px) / 6 - 4px))}
+body.view3d #tZout,body.view3d #tCenter,body.view3d #tFit,body.dataview #tDRedo{margin-left:max(0px,calc((100% - 304px) / 7 - 4px))}
 body.dataview #tools>:not(.tdv),body:not(.dataview) #tools .tdv{display:none}
 #tools .tb:disabled{opacity:.35}
 #tentry{display:none}#tentry.open{display:table-row-group}
@@ -145,6 +145,17 @@ body.land #tools .tb.tx{grid-column:span 2;width:auto;padding:0 4px}
 .sh-h{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
 .sh-h .ttl{flex:1;min-width:0}.sh-h b{display:block;font-size:16px}.sh-h small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
 .x{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:16px}
+.nb{width:36px;height:32px;border:0;border-radius:8px;background:transparent;display:grid;place-items:center;color:var(--text)}.nb svg{width:22px;height:22px}.nb.has{color:#64b5f6}
+/* poznámky a fotky */
+.phs{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 10px}.phs:empty{display:none}
+.ph{position:relative;width:76px;height:76px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#000}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .rm{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:12px}
+.btn svg{width:18px;height:18px;vertical-align:-4px;margin-right:4px}
+.phview{position:fixed;inset:0;z-index:200;background:#000;display:grid;place-items:center}
+.phview img{max-width:100%;max-height:100%;object-fit:contain}.phview .x{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;color:#fff;background:#0008}
+/* náčrt: žiadne natívne podržanie (výber textu, ponuka obrázka) */
+#vPlan,#vElev,#vPlan canvas,#vElev canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .sh-b{padding:12px 14px;overflow:auto;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
 .sh-h,.sh-f{flex:none}
 .compact .sh-h{padding:9px 12px}.compact .sh-b{padding:8px 10px 12px}
