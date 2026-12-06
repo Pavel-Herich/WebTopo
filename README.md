@@ -23,7 +23,7 @@ Webová aplikácia (PWA) v štýle PocketTopo pre Android. Priamo cez Bluetooth 
 | DistoX BLE | BLE (Nordic UART) | nepárovať v systéme |
 | SAP6 / DiscoX | BLE (caveble) | |
 | SAP5 | BLE sériový most | |
-| BRIC4 / BRIC5 | BLE | duplicitné merania sa filtrujú podľa indexu |
+| BRIC4 / BRIC5 | BLE | ako TopoDroid: meranie → metadáta → chyby; opakované merania sa ignorujú, zámer s varovaním prístroja sa zapíše a ohlási, nulová dĺžka sa vynechá |
 | Cavway X1 | BLE (Nordic UART) | nepárovať v systéme; kalibrácia v prístroji alebo v TopoDroide |
 | Iný BLE | BLE | protokol sa zistí podľa služieb |
 | Simulátor | – | na vyskúšanie bez prístroja |
@@ -120,8 +120,8 @@ Overenie: z importovaného vzorového súboru PocketTopo (Therion test `pocket-t
 - `src/core.js`: protokoly, merania, geometria, exporty a importy (bez UI, testovateľné v Node).
 - `src/app.js`, `src/index.html`: rozhranie.
 - `tools/build.py`: zostaví jeden `index.html` s vloženým kódom a `sw.js` s novou verziou cache.
-- `test/core.test.js` (`node test/core.test.js`): 42 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
-- `test/ui_test.py`: 189 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
+- `test/core.test.js` (`node test/core.test.js`): 43 testov jadra. Pakety DistoX, SAP6, BRIC a Cavway, ťahy a číslovanie staníc, rozvinutie, porovnanie s PocketTopo a Therionom, kalibrácia proti pôvodnému kódu (dáta v `test/fixtures/`), merania pre Loch (aj GPS), spojené merania a ich export.
+- `test/ui_test.py`: 194 testov rozhrania v Chrome s falošným DistoX2, DistoX BLE (obidva aj s pamäťou pre kalibráciu) a Cavway X1 (Playwright). Spúšťa sa `python3 test/ui_test.py <dist> <out>`. Cesta k vzorovému `Demo.txt` je v skripte.
 
 ## Licencia
 

@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>WebTopo</title>
-<meta name="build" content="20261203-1609">
+<meta name="build" content="20261206-1105">
 <style>
 :root{--bg:#0f1720;--panel:#17212b;--panel2:#1e2a36;--line:#2a3846;--text:#e9eef2;--muted:#8fa0ae;--acc:#4fc3f7;--pri:#0288d1;--ok:#66bb6a;--warn:#ffb74d;--bad:#e57373;--leg:#ffffff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -284,7 +284,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     RN4870_SVC: '49535343-fe7d-4ae5-8fa9-9fafd205e455', RN4870_CHR: '49535343-1e4d-4bd9-ba61-23c647249616',
     SAP6_SVC: '137c4435-8a64-4bcb-93f1-3792c6bdc965', SAP6_CMD: '137c4435-8a64-4bcb-93f1-3792c6bdc967', SAP6_LEG: '137c4435-8a64-4bcb-93f1-3792c6bdc968',
     BRIC_MEAS: '000058d0-0000-1000-8000-00805f9b34fb', BRIC_PRIM: '000058d1-0000-1000-8000-00805f9b34fb',
-    BRIC_META: '000058d2-0000-1000-8000-00805f9b34fb', BRIC_ERR: '000058d3-0000-1000-8000-00805f9b34fb',
+    BRIC_META: '000058d2-0000-1000-8000-00805f9b34fb', BRIC_ERR: '000058d3-0000-1000-8000-00805f9b34fb', BRIC_TIME: '000058d4-0000-1000-8000-00805f9b34fb',
     BRIC_CTRL: '000058e0-0000-1000-8000-00805f9b34fb', BRIC_CTRL_CHR: '000058e1-0000-1000-8000-00805f9b34fb'
   };
   const DISTOX_CMD = { laserOn: 0x36, laserOff: 0x37, shot: 0x38, off: 0x34, calibOn: 0x31, calibOff: 0x30, silentOn: 0x33, silentOff: 0x32 };
@@ -390,11 +390,20 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
     return { d: dv.getFloat32(8, true), a: norm360(dv.getFloat32(12, true)), i: dv.getFloat32(16, true),
       time: dv.getUint16(0, true) + '-' + pad2(v[2]) + '-' + pad2(v[3]) + ' ' + pad2(v[4]) + ':' + pad2(v[5]) + ':' + pad2(v[6]) };
   }
+  // metadáta: index (u32), dip, roll, počet vzoriek (u16 @16), typ (u8 @18: 0 zámer, 1 sken) – ako TopoDroid
   function decodeBricMeta(v) {
     if (v.length < 4) return null;
-    return { idx: new DataView(v.buffer, v.byteOffset, v.byteLength).getUint32(0, true) };
+    return { idx: new DataView(v.buffer, v.byteOffset, v.byteLength).getUint32(0, true), scan: v.length > 18 && v[18] === 1 };
   }
-  function decodeBricErr(v) { return { e1: v.length > 0 ? v[0] : 0, e2: v.length > 9 ? v[9] : 0 }; }
+  // chyby: dva záznamy [kód u8][hodnota f32][hodnota f32] na 0 a 9; zámer sa nezahodí (ako TopoDroid), len sa ohlási
+  const BRIC_ERRS = ['', 'akcelerometer 1 mimo rozsahu', 'akcelerometer 2 mimo rozsahu', 'magnetometer 1 mimo rozsahu', 'magnetometer 2 mimo rozsahu',
+    'nesúlad akcelerometrov', 'nesúlad magnetometrov', 'cieľ sa pohol', 'slabý odraz lasera', 'príliš silný odraz lasera', 'chyba vzoru lasera',
+    'laser neodpovedal včas', 'chyba lasera', 'chybná správa lasera', 'rozdiel sklonu snímačov', 'rozdiel azimutu snímačov'];
+  function decodeBricErr(v) {
+    const e1 = v.length > 0 ? v[0] : 0, e2 = v.length > 9 ? v[9] : 0;
+    const txt = [e1, e2].filter(e => e).map(e => BRIC_ERRS[e] || 'kód ' + e);
+    return { e1, e2, text: [...new Set(txt)].join(', ') };
+  }
   const hex = u8 => Array.from(u8, b => (b < 16 ? '0' : '') + b.toString(16)).join(' ');
 
   // ============================== Meranie (prieskum) ==============================
@@ -1592,7 +1601,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.35';
+  const APP_VERSION = '1.36';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -2207,12 +2216,24 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
         await on(await s.getCharacteristic(U.SAP6_LEG), v => this.onSap6(v));
       } else if (kind === 'bric') {
         const s = await server.getPrimaryService(U.BRIC_MEAS);
-        this.pending = null;
-        await on(await s.getCharacteristic(U.BRIC_PRIM), v => { const m = WT.decodeBricPrimary(v); this.log('← BRIC ' + WT.hex(v)); if (m) this.pending = m; });
-        await on(await s.getCharacteristic(U.BRIC_META), v => { const m = WT.decodeBricMeta(v); if (m && this.pending) this.pending.idx = m.idx; });
-        await on(await s.getCharacteristic(U.BRIC_ERR), v => this.onBricErr(v));
+        this.pending = null; this.lastPrim = null; clearTimeout(this.bricT);
+        const props = c => ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k]).join(' ');
+        // jednotlivé charakteristiky: chyba pri vedľajšej nezhodí spojenie, len sa zapíše do denníka
+        const sub = async (uuid, name, fn, must) => {
+          try {
+            const ch = await s.getCharacteristic(uuid);
+            this.log('BRIC ' + name + ' [' + props(ch) + ']');
+            await on(ch, fn); return true;
+          } catch (e) { this.log('BRIC ' + name + ': ' + e.message); if (must) throw e; return false; }
+        };
+        // poradie ako TopoDroid: metadáta, chyby, posledný čas a až nakoniec samotné merania
+        this.bricMeta = await sub(U.BRIC_META, 'metadáta', v => this.onBricMeta(v));
+        this.bricErr = await sub(U.BRIC_ERR, 'chyby', v => this.onBricErr(v));
+        await sub(U.BRIC_TIME, 'posledný čas', v => this.log('← BRIC čas ' + WT.hex(v)));
+        await sub(U.BRIC_PRIM, 'meranie', v => this.onBricPrim(v), true);
         const c = await this.svc(server, U.BRIC_CTRL);
-        this.wr = c ? await c.getCharacteristic(U.BRIC_CTRL_CHR) : null;
+        this.wr = c ? await c.getCharacteristic(U.BRIC_CTRL_CHR).catch(() => null) : null;
+        if (!this.wr) this.log('BRIC: ovládanie (meranie z mobilu) nie je dostupné');
       }
       S.devOK = true; saveSettings();
       this.log('Pripojené: ' + this.name + ' (' + kind + ')');
@@ -2298,14 +2319,39 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       this.write(this.wr, [m.ack]);
       if (!dup) this.emit(m);
     }
-    onBricErr(v) {
-      const e = WT.decodeBricErr(v), m = this.pending; this.pending = null;
+    // BRIC4/5 ako TopoDroid: meranie → metadáta → chyby; zámer sa zapíše po chybách, pri ďalšom meraní, alebo po 1,5 s
+    onBricPrim(v) {
+      const k = WT.hex(v);
+      this.log('← BRIC ' + k);
+      if (k === this.lastPrim) return;            // to isté meranie znova
+      this.lastPrim = k;
+      const m = WT.decodeBricPrimary(v);
       if (!m) return;
-      if (e.e1 || e.e2) { this.log('BRIC chyba ' + e.e1 + '/' + e.e2); toast('BRIC: chybný zámer (kód ' + (e.e1 || e.e2) + ')', 'bad'); return; }
-      const key = m.idx != null ? 'i' + m.idx : m.time + m.d;
-      if (this.seen.has(key)) return;
-      this.seen.add(key);
+      if (this.pending) this.bricFlush();
+      m.key = k; this.pending = m;
+      if (!this.bricErr) { this.bricFlush(); return; }
+      clearTimeout(this.bricT); this.bricT = setTimeout(() => this.bricFlush(), 1500);
+    }
+    onBricMeta(v) {
+      const r = WT.decodeBricMeta(v);
+      this.log('← BRIC meta ' + WT.hex(v));
+      if (r && this.pending) { this.pending.idx = r.idx; this.pending.scan = r.scan; }
+    }
+    onBricErr(v) {
+      this.log('← BRIC chyby ' + WT.hex(v));
+      if (!this.pending) return;
+      this.pending.err = WT.decodeBricErr(v);
+      this.bricFlush();
+    }
+    bricFlush() {
+      clearTimeout(this.bricT);
+      const m = this.pending; this.pending = null;
+      if (!m) return;
+      if (!(m.d > 0.01)) { this.log('BRIC: nulová dĺžka, zámer vynechaný'); return; }
+      if (this.seen.has(m.key)) { this.log('BRIC: zámer #' + (m.idx != null ? m.idx : '?') + ' už prišiel'); return; }
+      this.seen.add(m.key);
       this.emit(m);
+      if (m.err && m.err.text) { this.log('BRIC varovanie: ' + m.err.text); toast('BRIC: ' + m.err.text + ' – skontroluj zámer', 'bad'); }
     }
     async command(c) {
       if (this.state !== 'on') return false;
@@ -3256,7 +3302,7 @@ details summary{cursor:pointer;color:var(--muted);margin:10px 0 6px}
       const n = {
         distox2: 'DistoX najprv spáruj v Nastaveniach Androidu → Bluetooth (PIN 0000). Prvýkrát ho vyberieš zo zoznamu, potom sa appka pripája sama, aj po spustení. Chrome sa pripája so zabezpečením (bez zabezpečenia, ako TopoDroid, to web nedovolí), preto Android po vypnutí DistoX alebo výpadku spojenia môže znova pýtať PIN – zadaj 0000. Na pozadí sa appka nepripája. Kým je spojenie, obrazovka nezhasne a DistoX sa nevypne (Nastavenia).',
         distoxble: 'Nepárovať v systéme – stačí zapnúť Bluetooth na DistoX a prvýkrát ho vybrať zo zoznamu, potom sa pripája sám.',
-        bric: 'BRIC posiela zámery s indexom – opakované zámery po pripojení sa ignorujú.',
+        bric: 'Nepárovať v systéme – zapni Bluetooth na BRIC a prvýkrát ho vyber zo zoznamu (BRIC4_…, BRIC5…). Opakované zámery sa ignorujú; zámer s varovaním prístroja sa zapíše a ohlási. Pri problémoch pošli Denník komunikácie.',
         cavway: 'Nepárovať v systéme – zapni Bluetooth na Cavway a prvýkrát ho vyber zo zoznamu (CavwayX1-…). Sken profilu sa zapíše ako bočné zámery. Kalibrácia sa robí v prístroji alebo v TopoDroide.',
         auto: 'Zobrazí všetky BLE zariadenia v okolí; protokol sa zistí podľa služieb.',
         sim: 'Simulátor generuje zámery ako skutočný prístroj (bočné zámery + 3 zhodné zámery = ťah).'

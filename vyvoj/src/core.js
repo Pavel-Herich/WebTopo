@@ -45,7 +45,7 @@
     RN4870_SVC: '49535343-fe7d-4ae5-8fa9-9fafd205e455', RN4870_CHR: '49535343-1e4d-4bd9-ba61-23c647249616',
     SAP6_SVC: '137c4435-8a64-4bcb-93f1-3792c6bdc965', SAP6_CMD: '137c4435-8a64-4bcb-93f1-3792c6bdc967', SAP6_LEG: '137c4435-8a64-4bcb-93f1-3792c6bdc968',
     BRIC_MEAS: '000058d0-0000-1000-8000-00805f9b34fb', BRIC_PRIM: '000058d1-0000-1000-8000-00805f9b34fb',
-    BRIC_META: '000058d2-0000-1000-8000-00805f9b34fb', BRIC_ERR: '000058d3-0000-1000-8000-00805f9b34fb',
+    BRIC_META: '000058d2-0000-1000-8000-00805f9b34fb', BRIC_ERR: '000058d3-0000-1000-8000-00805f9b34fb', BRIC_TIME: '000058d4-0000-1000-8000-00805f9b34fb',
     BRIC_CTRL: '000058e0-0000-1000-8000-00805f9b34fb', BRIC_CTRL_CHR: '000058e1-0000-1000-8000-00805f9b34fb'
   };
   const DISTOX_CMD = { laserOn: 0x36, laserOff: 0x37, shot: 0x38, off: 0x34, calibOn: 0x31, calibOff: 0x30, silentOn: 0x33, silentOff: 0x32 };
@@ -151,11 +151,20 @@
     return { d: dv.getFloat32(8, true), a: norm360(dv.getFloat32(12, true)), i: dv.getFloat32(16, true),
       time: dv.getUint16(0, true) + '-' + pad2(v[2]) + '-' + pad2(v[3]) + ' ' + pad2(v[4]) + ':' + pad2(v[5]) + ':' + pad2(v[6]) };
   }
+  // metadáta: index (u32), dip, roll, počet vzoriek (u16 @16), typ (u8 @18: 0 zámer, 1 sken) – ako TopoDroid
   function decodeBricMeta(v) {
     if (v.length < 4) return null;
-    return { idx: new DataView(v.buffer, v.byteOffset, v.byteLength).getUint32(0, true) };
+    return { idx: new DataView(v.buffer, v.byteOffset, v.byteLength).getUint32(0, true), scan: v.length > 18 && v[18] === 1 };
   }
-  function decodeBricErr(v) { return { e1: v.length > 0 ? v[0] : 0, e2: v.length > 9 ? v[9] : 0 }; }
+  // chyby: dva záznamy [kód u8][hodnota f32][hodnota f32] na 0 a 9; zámer sa nezahodí (ako TopoDroid), len sa ohlási
+  const BRIC_ERRS = ['', 'akcelerometer 1 mimo rozsahu', 'akcelerometer 2 mimo rozsahu', 'magnetometer 1 mimo rozsahu', 'magnetometer 2 mimo rozsahu',
+    'nesúlad akcelerometrov', 'nesúlad magnetometrov', 'cieľ sa pohol', 'slabý odraz lasera', 'príliš silný odraz lasera', 'chyba vzoru lasera',
+    'laser neodpovedal včas', 'chyba lasera', 'chybná správa lasera', 'rozdiel sklonu snímačov', 'rozdiel azimutu snímačov'];
+  function decodeBricErr(v) {
+    const e1 = v.length > 0 ? v[0] : 0, e2 = v.length > 9 ? v[9] : 0;
+    const txt = [e1, e2].filter(e => e).map(e => BRIC_ERRS[e] || 'kód ' + e);
+    return { e1, e2, text: [...new Set(txt)].join(', ') };
+  }
   const hex = u8 => Array.from(u8, b => (b < 16 ? '0' : '') + b.toString(16)).join(' ');
 
   // ============================== Meranie (prieskum) ==============================

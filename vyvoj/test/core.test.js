@@ -57,6 +57,13 @@ ok('BRIC: primárna charakteristika', () => {
   const m = WT.decodeBricPrimary(new Uint8Array(buf));
   near(m.d, 3.21, 1e-5); near(m.a, 359.9, 1e-4); near(m.i, 45, 1e-5);
 });
+ok('BRIC: metadáta a chyby ako v TopoDroide', () => {
+  const mb = new Uint8Array(20); new DataView(mb.buffer).setUint32(0, 1234, true); mb[18] = 1;
+  const m = WT.decodeBricMeta(mb); assert.strictEqual(m.idx, 1234); assert.strictEqual(m.scan, true);
+  const e0 = WT.decodeBricErr(new Uint8Array(20)); assert.strictEqual(e0.text, '');
+  const eb = new Uint8Array(20); eb[0] = 6; eb[9] = 15;
+  assert.strictEqual(WT.decodeBricErr(eb).text, 'nesúlad magnetometrov, rozdiel azimutu snímačov');
+});
 
 ok('Ťah z 3 zhodných meraní + číslovanie staníc', () => {
   const s = WT.newSurvey('t');

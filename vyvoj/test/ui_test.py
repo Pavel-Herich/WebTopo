@@ -842,6 +842,41 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     sc = page.evaluate('WTapp.survey.shots.slice(-3)')
     check('Cavway: sken profilu = 3 bočné zámery, nie ťah', page.evaluate('WTapp.survey.shots.length') == n1 + 3 and all(x.get('scan') and not x['to'] for x in sc), [(x.get('scan'), x['to']) for x in sc])
+    # --- BRIC4 (Web Bluetooth): meranie → metadáta → chyby ako v TopoDroide ---
+    page.evaluate('''(() => {
+      class C extends EventTarget { constructor(u, p) { super(); this.uuid = u; this.properties = p; this.writes = []; }
+        async startNotifications() { return this; } async writeValueWithResponse(d) { this.writes.push(Array.from(new Uint8Array(d.buffer || d))); }
+        notify(b) { const u = new Uint8Array(b); this.value = new DataView(u.buffer); this.dispatchEvent(new Event('characteristicvaluechanged')); } }
+      const id = n => '0000' + n + '-0000-1000-8000-00805f9b34fb', ni = { notify: true, indicate: true, read: true };
+      window.__bric = { prim: new C(id('58d1'), ni), meta: new C(id('58d2'), ni), err: new C(id('58d3'), ni), ctrl: new C(id('58e1'), { write: true }) };
+      const svcs = { [id('58d0')]: { [id('58d1')]: __bric.prim, [id('58d2')]: __bric.meta, [id('58d3')]: __bric.err }, [id('58e0')]: { [id('58e1')]: __bric.ctrl } };
+      __bleDev.name = 'BRIC4_0123';
+      __bleDev.gatt = { connected: false, async connect() { this.connected = true; return { async getPrimaryService(u) { if (!svcs[u]) throw new DOMException('no', 'NotFoundError'); return { uuid: u,
+        async getCharacteristic(c) { if (!svcs[u][c]) throw new DOMException('no', 'NotFoundError'); return svcs[u][c]; }, async getCharacteristics() { return Object.values(svcs[u]); } }; } }; }, disconnect() { this.connected = false; } };
+      window.__bp = (d, a, i, cs) => { const b = new ArrayBuffer(20), v = new DataView(b); v.setUint16(0, 2026, true); v.setUint8(2, 12); v.setUint8(3, 6); v.setUint8(4, 11); v.setUint8(5, 5); v.setUint8(6, 7); v.setUint8(7, cs);
+        v.setFloat32(8, d, true); v.setFloat32(12, a, true); v.setFloat32(16, i, true); return Array.from(new Uint8Array(b)); };
+      window.__bm = idx => { const b = new ArrayBuffer(20), v = new DataView(b); v.setUint32(0, idx, true); return Array.from(new Uint8Array(b)); };
+      window.__be = (c1, c2) => { const b = new Array(20).fill(0); b[0] = c1; b[9] = c2; return b; };
+    })()''')
+    page.click('#devPill'); page.check('input[name=dt][value=bric]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')
+    page.wait_for_function("WTapp.dev && WTapp.dev.type === 'bric' && WTapp.dev.state === 'on'", timeout=5000)
+    blog = page.evaluate("document.querySelector('#devLog').textContent"); page.click('.sheet .x')
+    check('BRIC: pripojený, vlastnosti charakteristík v denníku, chýbajúci „posledný čas“ spojenie nezhodí',
+          page.evaluate('WTapp.dev.proto') == 'bric' and 'BRIC meranie [read notify indicate]' in blog and 'BRIC posledný čas:' in blog, blog[-400:])
+    n0 = page.evaluate('WTapp.survey.shots.length')
+    page.evaluate('__bric.prim.notify(__bp(7.25, 211.5, -4.5, 1)); __bric.meta.notify(__bm(41)); __bric.err.notify(__be(0, 0))'); page.wait_for_timeout(100)
+    page.evaluate('__bric.prim.notify(__bp(7.25, 211.5, -4.5, 1))'); page.wait_for_timeout(100)   # to isté meranie znova
+    s1 = page.evaluate('WTapp.survey.shots.slice(-1)[0]')
+    check('BRIC: meranie + metadáta + chyby = zámer, opakované meranie sa ignoruje', page.evaluate('WTapp.survey.shots.length') == n0 + 1 and abs(s1['d'] - 7.25) < 1e-5 and abs(s1['a'] - 211.5) < 1e-4 and abs(s1['i'] + 4.5) < 1e-5, s1)
+    page.evaluate('__bric.prim.notify(__bp(3.5, 10, 2, 2)); __bric.meta.notify(__bm(42)); __bric.err.notify(__be(5, 0))'); page.wait_for_timeout(100)
+    check('BRIC: zámer s varovaním prístroja sa zapíše a ohlási', page.evaluate('WTapp.survey.shots.length') == n0 + 2 and 'nesúlad akcelerometrov' in page.inner_text('#toast'), page.inner_text('#toast'))
+    page.evaluate('__bric.prim.notify(__bp(0, 0, 0, 3)); __bric.meta.notify(__bm(43)); __bric.err.notify(__be(8, 0))'); page.wait_for_timeout(100)
+    page.evaluate('__bric.prim.notify(__bp(2.75, 95, 1, 4))'); page.wait_for_timeout(300)
+    n_mid = page.evaluate('WTapp.survey.shots.length')
+    page.wait_for_timeout(1500)
+    check('BRIC: nulová dĺžka vynechaná; bez chýb sa zámer zapíše po 1,5 s', n_mid == n0 + 2 and page.evaluate('WTapp.survey.shots.length') == n0 + 3 and abs(page.evaluate('WTapp.survey.shots.slice(-1)[0].d') - 2.75) < 1e-5, (n_mid, page.evaluate('WTapp.survey.shots.length') - n0))
+    page.evaluate("WTapp.dev.command('shot')"); page.wait_for_timeout(100)
+    check('BRIC: meranie z mobilu pošle príkaz shot', page.evaluate('__bric.ctrl.writes.slice(-1)[0]') == list(b'shot'), page.evaluate('__bric.ctrl.writes'))
     # --- spojenia meraní: napojenie, ďalšie spojenie (slučka), 3D, export ---
     page.click('#tabs [data-v=vData]')
     base = page.evaluate('({ id: WTapp.survey.id, name: WTapp.survey.name, cur: WTapp.survey.cur, st: [...WTapp.geo.pos.keys()] })')
