@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.52';
+  const APP_VERSION = '1.53';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -13,7 +13,10 @@
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
     // priečny rez: zjednodušený rez chodbou (obrys, dno, sediment) podľa kresby
-    xsec: '<svg viewBox="0 0 24 24"><path d="M4.6 20.6C4.5 20.0 4.2 18.4 4.2 17.2 4.2 16.0 4.0 14.7 4.4 13.6 4.8 12.5 5.8 11.7 6.6 10.8 7.3 9.9 8.4 9.2 8.9 8.3 9.4 7.4 8.9 6.1 9.4 5.2 9.9 4.3 11.1 3.5 12.0 3.2 12.9 2.9 14.2 3.2 15.0 3.6 15.8 4.0 16.3 5.2 17.0 5.8 17.7 6.4 18.8 6.6 19.3 7.1 19.8 7.6 20.0 8.2 19.9 8.9 19.8 9.7 18.9 10.7 18.6 11.6 18.3 12.5 18.2 13.6 18.2 14.6 18.2 15.6 18.5 16.6 18.6 17.6 18.7 18.6 18.8 20.1 18.8 20.6"/><path d="M2.8 20.6H20.6" stroke-width="1.3" opacity=".6"/><path d="M4.0 22.5h.01M7.4 22.7h.01M10.8 22.5h.01M14.2 22.7h.01M17.6 22.5h.01M20.4 22.7h.01" stroke-width="1.5"/></svg>',
+    xsec: '<svg viewBox="0 0 24 24"><path d="M4.60 20.60C4.53 20.03 4.23 18.37 4.20 17.20 4.17 16.03 4.00 14.67 4.40 13.60 4.80 12.53 5.85 11.68 6.60 10.80 7.35 9.92 8.43 9.23 8.90 8.30 9.37 7.37 8.88 6.05 9.40 5.20 9.92 4.35 11.07 3.47 12.00 3.20 12.93 2.93 14.17 3.17 15.00 3.60 15.83 4.03 16.28 5.22 17.00 5.80 17.72 6.38 18.82 6.58 19.30 7.10 19.78 7.62 20.02 8.15 19.90 8.90 19.78 9.65 18.88 10.65 18.60 11.60 18.32 12.55 18.20 13.60 18.20 14.60 18.20 15.60 18.50 16.60 18.60 17.60 18.70 18.60 18.77 20.10 18.80 20.60"/><path d="M4.60 20.60H18.80" stroke-width="1.3" opacity=".6"/><path d="M5.60 22.50h.01M8.65 22.70h.01M11.70 22.50h.01M14.75 22.70h.01M17.80 22.50h.01" stroke-width="1.5"/></svg>',
+    // menšie verzie do pruhu nad náčrtom: rovnaká výška a stred ako späť a tam
+    xsecS: '<svg viewBox="0 0 24 24"><path d="M5.78 18.61C5.72 18.14 5.47 16.75 5.45 15.78 5.42 14.80 5.28 13.66 5.61 12.77 5.95 11.88 6.82 11.17 7.45 10.43 8.08 9.69 8.98 9.12 9.37 8.34 9.76 7.56 9.36 6.47 9.79 5.76 10.22 5.05 11.18 4.31 11.96 4.09 12.74 3.86 13.77 4.06 14.46 4.42 15.16 4.78 15.53 5.77 16.13 6.26 16.73 6.74 17.65 6.91 18.05 7.34 18.46 7.77 18.65 8.22 18.55 8.84 18.46 9.47 17.71 10.31 17.47 11.10 17.23 11.89 17.14 12.77 17.14 13.60 17.14 14.44 17.39 15.27 17.47 16.11 17.55 16.94 17.61 18.20 17.64 18.61"/><path d="M5.78 18.61H17.64" stroke-width="1.3" opacity=".6"/><path d="M6.61 20.20h.01M9.16 20.37h.01M11.71 20.20h.01M14.25 20.37h.01M16.80 20.20h.01" stroke-width="1.5"/></svg>',
+    photoS: '<svg viewBox="0 0 24 24"><g transform="translate(12 12) scale(.85) translate(-12.375 -11)" stroke-width="2.35"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></g></svg>',
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
@@ -2997,7 +3000,7 @@
       s.querySelector('.skU').innerHTML = ICON.undo; s.querySelector('.skR').innerHTML = ICON.redo;
       const v = () => s.parentElement.id === 'vPlan' ? planView : elevView;
       s.querySelector('.skU').onclick = () => histStep(-1, skKinds(v().proj)); s.querySelector('.skR').onclick = () => histStep(1, skKinds(v().proj));
-      s.querySelector('.skX').innerHTML = ICON.xsec; s.querySelector('.skN').innerHTML = ICON.photo;
+      s.querySelector('.skX').innerHTML = ICON.xsecS; s.querySelector('.skN').innerHTML = ICON.photoS;
       s.querySelector('.skX').onclick = () => {   // priečny rez: dva ťuky cez chodbu a tretí, kam ho umiestniť
         const w = v();
         if (w.tool === 'xsec') { w.tool = w.prevTool || 'pan'; w.xs = null; }
