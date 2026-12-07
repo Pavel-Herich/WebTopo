@@ -792,6 +792,8 @@ with sync_playwright() as p:
     page.click('#tPen'); page.click('#tPen'); page.wait_for_timeout(150)
     pb = page.locator('#palette').bounding_box()
     check('na šírku: farby vedľa panela', pb['x'] + pb['width'] <= tl['x'] + 1 and pb['y'] >= 0, pb)
+    tcols = page.evaluate("[...document.querySelectorAll('#tools > .tb')].filter(b => b.offsetParent).map(b => Math.round(b.getBoundingClientRect().left))")
+    check('na šírku: nástroje náčrtu v jednom stĺpci', len(tcols) >= 6 and len(set(tcols)) == 1 and tl['width'] < 60, (tcols, tl['width']))
     page.screenshot(path=f'{OUT}/13_sirka_podorys.png'); page.click('#tPen')
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200); page.screenshot(path=f'{OUT}/14_sirka_data.png')
     check('na šírku: v dátach horné lišty hore', page.locator('#top').bounding_box()['width'] > 800 and page.locator('#tDUndo').is_visible() and page.locator('#tblWrap').bounding_box()['y'] < 120)
@@ -802,6 +804,15 @@ with sync_playwright() as p:
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(200)
     check('späť na výšku: spodné lišty', not page.evaluate("document.body.classList.contains('land')") and page.locator('#tabs').bounding_box()['y'] > 780)
     check('záložky sú ikony (tabuľka 123, 3D)', page.locator('#tabs [data-v] svg').count() == 4 and page.inner_text('#tabs').strip() == '123', page.inner_text('#tabs'))
+    # stanice: v pôdoryse plný krúžok, v rozvinutom reze krúžok s dierkou
+    stPix = []
+    for v, vw in [('vPlan', 'planView'), ('vElev', 'elevView')]:
+        page.click('#tabs [data-v=' + v + ']'); page.wait_for_timeout(300)
+        stPix.append(page.evaluate("""vw => { const v = WTapp[vw](), cv = v.cv, r = devicePixelRatio, c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight;
+          for (const [n, P] of WTapp.geo.pos) { if (n === WTapp.survey.cur) continue; const q = v.xy(P), X = v.sx(q[0]), Y = v.sy(q[1]); if (X < 40 || Y < 60 || X > W - 40 || Y > H - 40) continue;
+            const d = c.getImageData(Math.round(X * r), Math.round(Y * r), 1, 1).data; return [n, d[0], d[1], d[2]]; } return null; }""", vw))
+    check('stanice: v pôdoryse plný krúžok, v rozvinutom reze s dierkou', stPix[0] and stPix[1] and stPix[0][1] > 140 and stPix[0][2] < 90 and min(stPix[1][1:]) > 225, stPix)
+    page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
     # --- kalibrácia so simulátorom ---
     page.click('#tabs [data-v=vData]'); page.wait_for_timeout(200)
     page.click('#devPill'); page.check('input[name=dt][value=sim]'); page.click('.sheet .btn.pri:has-text("Pripojiť")')
@@ -873,7 +884,7 @@ with sync_playwright() as p:
     page.mouse.move(cv['x'] + 200, cv['y'] + 300); page.mouse.down(); page.mouse.move(cv['x'] + 250, cv['y'] + 270, steps=5)
     mk = page.evaluate("(() => { const c = document.querySelector('#cv3D'), r = devicePixelRatio, v = WTapp.view3d(), d = c.getContext('2d').getImageData(Math.round(v.W / 2 * r), Math.round(v.H / 2 * r), 1, 1).data; return [d[0], d[1], d[2]]; })()")
     page.mouse.up(); page.wait_for_timeout(100)
-    check('3D: otáča sa okolo stredu obrazovky, stred otáčania je pri tom zlatá bodka', page.evaluate('WTapp.view3d().ctr') == c5 and page.evaluate('WTapp.view3d().pitch') < 90 and mk[0] > 200 and 140 < mk[1] < 210 and mk[2] < 90, mk)
+    check('3D: otáča sa okolo stredu obrazovky, stred otáčania sa nekreslí', page.evaluate('WTapp.view3d().ctr') == c5 and page.evaluate('WTapp.view3d().pitch') < 90 and not (mk[0] > 200 and 140 < mk[1] < 210 and mk[2] < 90), mk)
     sc6 = page.evaluate('WTapp.view3d().scale')
     page.touchscreen.tap(cv['x'] + 40, cv['y'] + 640); page.wait_for_timeout(120); page.touchscreen.tap(cv['x'] + 40, cv['y'] + 640); page.wait_for_timeout(500)
     e6 = page.evaluate("[WTapp.view3d().scale, WTapp.view3d().ctr.slice()]")

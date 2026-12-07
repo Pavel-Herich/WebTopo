@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.51';
+  const APP_VERSION = '1.52';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -13,7 +13,7 @@
   const ICON = {
     hand: '<svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.3 15.6a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg>',
     // priečny rez: zjednodušený rez chodbou (obrys, dno, sediment) podľa kresby
-    xsec: '<svg viewBox="0 0 24 24"><path d="M2.3 20.4C2.6 19.9 3.9 18.3 4.2 17.2 4.6 16.1 4.0 14.7 4.4 13.6 4.8 12.5 5.8 11.7 6.6 10.8 7.3 9.9 8.4 9.2 8.9 8.3 9.4 7.4 8.9 6.1 9.4 5.2 9.9 4.3 11.1 3.5 12.0 3.2 12.9 2.9 14.2 3.2 15.0 3.6 15.8 4.0 16.3 5.2 17.0 5.8 17.7 6.4 18.8 6.6 19.3 7.1 19.8 7.6 20.0 8.2 19.9 8.9 19.8 9.7 18.9 10.7 18.6 11.6 18.3 12.5 18.1 13.6 18.2 14.6 18.3 15.6 18.5 16.6 19.0 17.6 19.5 18.6 20.9 19.9 21.3 20.4"/><path d="M1.5 20.6h21" stroke-width="1.3" opacity=".6"/><path d="M4 22.5h.01M7.5 22.7h.01M11 22.5h.01M14.5 22.7h.01M18 22.5h.01M21 22.7h.01" stroke-width="1.5"/></svg>',
+    xsec: '<svg viewBox="0 0 24 24"><path d="M4.6 20.6C4.5 20.0 4.2 18.4 4.2 17.2 4.2 16.0 4.0 14.7 4.4 13.6 4.8 12.5 5.8 11.7 6.6 10.8 7.3 9.9 8.4 9.2 8.9 8.3 9.4 7.4 8.9 6.1 9.4 5.2 9.9 4.3 11.1 3.5 12.0 3.2 12.9 2.9 14.2 3.2 15.0 3.6 15.8 4.0 16.3 5.2 17.0 5.8 17.7 6.4 18.8 6.6 19.3 7.1 19.8 7.6 20.0 8.2 19.9 8.9 19.8 9.7 18.9 10.7 18.6 11.6 18.3 12.5 18.2 13.6 18.2 14.6 18.2 15.6 18.5 16.6 18.6 17.6 18.7 18.6 18.8 20.1 18.8 20.6"/><path d="M2.8 20.6H20.6" stroke-width="1.3" opacity=".6"/><path d="M4.0 22.5h.01M7.4 22.7h.01M10.8 22.5h.01M14.2 22.7h.01M17.6 22.5h.01M20.4 22.7h.01" stroke-width="1.5"/></svg>',
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     photo: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5h-1.3l-1.4-2H7.2l-1.4 2H4A1.5 1.5 0 0 0 2.5 8v9.5A1.5 1.5 0 0 0 4 19h13a1.5 1.5 0 0 0 1.5-1.5V13"/><circle cx="10.5" cy="12.5" r="3.3"/><path d="M19 3v6.5M15.75 6.25h6.5"/></svg>',
     erase: '<svg viewBox="0 0 24 24"><path d="M7 21h13M5.5 15.5l8-8 5 5-6.5 6.5H9z"/><path d="M13.5 7.5l2-2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-2 2"/></svg>',
@@ -1386,7 +1386,10 @@
           c.beginPath(); c.arc(X, Y, 14, 0, Math.PI * 2); c.fill(); c.stroke();
         }
         c.fillStyle = isCur ? '#0277bd' : '#b3261e';
-        c.beginPath(); c.arc(X, Y, isCur ? 4.5 : 3, 0, Math.PI * 2); c.fill();
+        // v rozvinutom reze krúžok s malou dierkou (iný ako v pôdoryse)
+        const rr = isCur ? 4.5 : 3, el = this.proj !== 'plan';
+        c.beginPath(); c.arc(X, Y, el ? rr + 0.7 : rr, 0, Math.PI * 2); c.fill();
+        if (el) { c.fillStyle = '#fbfaf5'; c.beginPath(); c.arc(X, Y, (rr + 0.7) * 0.4, 0, Math.PI * 2); c.fill(); }   // dierka farby papiera (aj nad ťahom)
         if (isCur) { c.strokeStyle = '#0277bd'; c.lineWidth = 2; c.beginPath(); c.arc(X, Y, 10, 0, Math.PI * 2); c.stroke(); }
         if (showLabels || isCur) {
           c.lineWidth = 3; c.strokeStyle = 'rgba(251,250,245,.9)'; c.strokeText(name, X + 7, Y - 9);
@@ -1396,10 +1399,12 @@
       c.globalAlpha = 1;
       this.drawSections(c);
       this.drawNotes(c, W, H, sc);
+      // popis scrapu vpravo hore (vľavo sú tlačidlá späť, tam, rez a foto): v reze nad nápisom rozvinutý rez, v pôdoryse vedľa severky
       if (sc.many) {
         const list = sv.scraps[this.proj], k = list.findIndex(x => x.id === sc.id);
-        c.font = '600 11px system-ui, sans-serif'; c.fillStyle = '#455a64';
-        c.fillText('scrap ' + list[k].name + ' · ' + (k + 1) + '. zhora z ' + list.length, 12, 18);
+        c.font = '600 11px system-ui, sans-serif'; c.fillStyle = '#455a64'; c.textAlign = 'right';
+        c.fillText('scrap ' + list[k].name + ' · ' + (k + 1) + '. zhora z ' + list.length, this.proj === 'plan' ? W - 44 : W - 10, this.proj === 'plan' ? 18 : 14);
+        c.textAlign = 'left';
       }
       if (!geo.pos.size) {
         c.fillStyle = '#7b8a97'; c.font = '14px system-ui, sans-serif'; c.textAlign = 'center';
@@ -1414,7 +1419,8 @@
         c.beginPath(); c.moveTo(0, -12); c.lineTo(5.5, 6); c.lineTo(0, 2.5); c.lineTo(-5.5, 6); c.closePath(); c.fill();
         c.font = '700 10px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('S', 0, 16); c.restore(); c.textAlign = 'left';
       } else {
-        c.fillStyle = '#607d8b'; c.font = '11px system-ui, sans-serif'; c.fillText('rozvinutý rez', W - 88, 18);
+        c.fillStyle = '#607d8b'; c.font = '11px system-ui, sans-serif'; c.textAlign = 'right';
+        c.fillText('rozvinutý rez', W - 10, sc.many ? 30 : 18); c.textAlign = 'left';
       }
     }
     scrapInfo() {
@@ -2581,7 +2587,7 @@
     constructor(cv) {
       this.cv = cv; this.c = cv.getContext('2d');
       this.yaw = -25; this.pitch = 35; this.scale = 0; this.ctr = [0, 0, 0]; this.pan = [0, 0];
-      this.ptr = new Map(); this.raf = 0; this.lastTap = null; this.down = null; this.anim = 0; this.markTo = 0;
+      this.ptr = new Map(); this.raf = 0; this.lastTap = null; this.down = null; this.anim = 0;
       // dvojité ťuknutie: nový stred otáčania (bod, ťah, zámer alebo miesto v rovine obrazovky)
       cv.addEventListener('pointerdown', e => {
         try { cv.setPointerCapture(e.pointerId); } catch (er) { /* */ }
@@ -2598,7 +2604,6 @@
         if (!this.ptr.size) {
           this.lastTap = D && now - D.t < 300 && D.moved < 10 ? { t: now, x: D.x, y: D.y } : null;
           this.down = null; this.dbl = false;
-          if (this.rot) { this.rot = false; this.requestRender(); }
         }
       };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -2622,7 +2627,7 @@
       if (this.dbl) return;
       if (this.ptr.size === 1) {
         if (cur[0] === prev[0] && cur[1] === prev[1]) return;
-        this.yaw += (cur[0] - prev[0]) * 0.45; this.pitch = Math.max(-90, Math.min(90, this.pitch + (cur[1] - prev[1]) * 0.45)); this.rot = true;
+        this.yaw += (cur[0] - prev[0]) * 0.45; this.pitch = Math.max(-90, Math.min(90, this.pitch + (cur[1] - prev[1]) * 0.45));
       } else if (this.ptr.size === 2) {
         const [a, b] = [...this.ptr.values()], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
         if (this.gest) { this.pan[0] += mid[0] - this.gest.mid[0]; this.pan[1] += mid[1] - this.gest.mid[1]; if (this.gest.dist > 0) this.zoom(dist / this.gest.dist, mid[0], mid[1]); this.fold(); }
@@ -2676,7 +2681,7 @@
         const k = Math.min(1, (now - t0) / T), e = k * (2 - k);
         this.ctr = from.map((v, i) => v + (p[i] - v) * e);
         if (k < 1) this.anim = requestAnimationFrame(step);
-        else { this.anim = 0; this.markTo = Date.now() + 700; setTimeout(() => this.requestRender(), 720); }
+        else this.anim = 0;
         if (curView === 'v3D') this.draw();
       };
       this.anim = requestAnimationFrame(step);
@@ -2787,11 +2792,6 @@
         c.fillStyle = color; c.font = 'bold 12px system-ui,sans-serif'; c.textAlign = 'center'; c.fillText(lbl, gx + (x - gx) * 1.3, gy + (y - gy) * 1.3); c.textAlign = 'left';
       };
       axis([0, 1, 0], 'S', '#ff6b6b'); axis([1, 0, 0], 'V', '#9ecbff'); axis([0, 0, 1], '↑', '#c8d6df');
-      // stred otáčania pri otáčaní a chvíľu po dvojitom ťuknutí
-      if (this.rot || this.anim || Date.now() < this.markTo) {
-        const o = this.proj(this.ctr);
-        c.fillStyle = '#f2b705'; c.strokeStyle = '#0d161d'; c.lineWidth = 1.2; c.beginPath(); c.arc(o[0], o[1], 4, 0, 7); c.fill(); c.stroke();
-      }
       // mierka ako v náčrte (vľavo dole, plný pásik), farby obrátené pre tmavé pozadie
       const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
       const bar = steps.find(x => x * this.scale >= 60) || 1000, bw = bar * this.scale;
