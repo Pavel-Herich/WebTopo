@@ -485,6 +485,21 @@ with sync_playwright() as p:
     page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(150)
     check('ďalší stĺpec toho istého riadku: riadok ostane nad klávesnicou, neuteká hore', max(colT) - min(colT) <= 6 and colT[0] < 225 and colF == 'd', colT)
     page.wait_for_timeout(1000); page.evaluate("document.querySelector('#tblWrap').scrollTop = 0"); page.wait_for_timeout(150)
+    # pole úpravy leží nad bunkou: stĺpce ani riadky sa nepohnú (aj na úzkej obrazovke, kde pole prekryje suseda)
+    page.set_viewport_size({'width': 330, 'height': 700}); page.wait_for_timeout(300)
+    geoC = "(() => [[...document.querySelectorAll('table thead th')].map(t => Math.round(t.getBoundingClientRect().left)), [...document.querySelectorAll('#tbody tr')].slice(0, 6).map(r => Math.round(r.getBoundingClientRect().top))])()"
+    page.evaluate("document.querySelector('#tblWrap').scrollTop = 0"); page.wait_for_timeout(200)
+    colR = []
+    for f in ['to', 'd']:
+        g0 = page.evaluate(geoC)
+        x, y = page.evaluate("f => { const b = document.querySelectorAll('#tbody tr.leg')[1].querySelector('td[data-f=' + f + ']').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }", f)
+        page.touchscreen.tap(x, y); page.wait_for_timeout(120); page.touchscreen.tap(x, y); page.wait_for_timeout(300)
+        g1 = page.evaluate(geoC)
+        r = page.evaluate("(() => { const i = document.querySelector('#tbody input.cell'), b = i.getBoundingClientRect(), t = i.closest('td').getBoundingClientRect(); return [b.left <= t.left + 0.5 && b.right >= t.right - 0.5, b.width > t.width + 5, b.left >= 0 && b.right <= innerWidth, document.activeElement === i]; })()")
+        colR.append([f, g0 == g1] + r)
+        page.keyboard.press('Escape'); page.wait_for_timeout(1000)
+    page.set_viewport_size({'width': 412, 'height': 860}); page.evaluate('WTapp.orient()'); page.wait_for_timeout(200)
+    check('úprava hodnoty: stĺpce a riadky ostanú, pole prekryje bunku aj suseda', all(all(x for x in c[1:]) for c in colR), colR)
     # premenovanie, otočenie ťahu a pokračovanie sa vrátia aj v náčrte; premenovanie aj tabuľkou
     L0 = page.evaluate("(() => { const L = WTapp.survey.shots.filter(x => x.to)[0]; return [L.from, L.to]; })()")
     names = lambda: page.evaluate("[...new Set(WTapp.survey.shots.flatMap(x => [x.from, x.to]).filter(x => x))].sort()")

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const WT = window.WT, U = WT.UUID;
-  const APP_VERSION = '1.50';
+  const APP_VERSION = '1.51';
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => parseFloat(String(v).trim().replace(',', '.'));
@@ -1154,7 +1154,8 @@
     inp.className = 'cell'; inp.value = val; inp.autocomplete = 'off';
     inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('enterkeyhint', 'done');
     if (f === 'd' || f === 'a' || f === 'i') inp.inputMode = 'decimal';
-    td.textContent = ''; td.append(inp); td.classList.add('editing');
+    // obsah bunky ostane (skrytý) a drží šírku stĺpca; pole leží nad ním
+    td.append(inp); td.classList.add('editing'); placeCellInput(td, inp);
     editing = { sh, f, inp, orig: val };
     inp.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); finishEdit(true); }
@@ -1168,6 +1169,15 @@
     if (prev) closePrev(prev);
     holdRow(sh.id, true);
     setTimeout(() => editVisible(inp), 350);
+  }
+  // pole aspoň tak široké ako bunka; čísla zarovnané vpravo ako v bunke (presah doľava), názvy vľavo (presah doprava),
+  // v rámci šírky tabuľky (bez vodorovného posunu)
+  function placeCellInput(td, inp) {
+    const w = $('#tblWrap'), W = Math.max(td.clientWidth, inp.offsetWidth), st = td.classList.contains('st');
+    const x = td.getBoundingClientRect().left - w.getBoundingClientRect().left + w.scrollLeft;
+    let left = st ? 0 : td.clientWidth - W;
+    left = Math.max(2 - x, Math.min(left, w.clientWidth - 2 - x - W));
+    inp.style.width = W + 'px'; inp.style.left = Math.round(left) + 'px';
   }
   // upravované pole nad klávesnicou a pod hlavičkou: posunie sa len tabuľka, nie stránka
   let editEndT = 0;
